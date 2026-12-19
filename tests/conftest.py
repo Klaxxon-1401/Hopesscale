@@ -6,7 +6,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import User
+from app.models import Transaction, User
 from app.services.auth import register_user
 
 DEFAULT_PASSWORD = "CorrectHorse!2026"
@@ -56,7 +56,7 @@ def make_user(
     return result.user
 
 
-def fund_wallet(user: User, cents: int) -> None:
+def fund_wallet(user: User, cents: int) -> Transaction:
     from app.services.wallet import demo_confirm_deposit, request_deposit
 
     request = request_deposit(
@@ -65,7 +65,7 @@ def fund_wallet(user: User, cents: int) -> None:
         network="ethereum",
         source_address="0x" + "11" * 20,
     )
-    demo_confirm_deposit(user=user, transaction_id=request.id)
+    return demo_confirm_deposit(user=user, transaction_id=request.id)
 
 
 def login(client, email: str, password: str = DEFAULT_PASSWORD):

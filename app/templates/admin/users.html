@@ -30,7 +30,6 @@
             <th>Tier</th>
             <th>Accounts</th>
             <th>Status</th>
-            <th>Workspace</th>
             <th>Available balance</th>
             <th>Pending withdrawal</th>
             <th>Completed withdrawals</th>
@@ -56,10 +55,6 @@
             <td>{{ tiers[user.tier_code].name }}</td>
             <td>{{ account_counts.get(user.id, 0) }}</td>
             <td><span class="status-badge status-{{ user.status }}">{{ user.status }}</span></td>
-            <td>
-              <span class="tenant-badge">{{ user.tenant.name }}</span>
-              <br><small style="color: var(--faint);">{{ user.tenant.slug }}</small>
-            </td>
             <td>
               {% if available_cents is not none %}
               <span class="amount positive">${{ "{:,.2f}".format(available_cents / 100) }}</span>

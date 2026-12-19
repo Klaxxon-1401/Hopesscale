@@ -71,6 +71,7 @@ WITHDRAWAL_FEE_BPS = 100
 ACCOUNT_DEPOSIT_CENTS = 100_000
 ACCOUNT_DEPOSIT_ERROR = "Each new account requires a deposit of exactly $1,000."
 PAYOUT_RUN_DAYS = (10, 25)
+WITHDRAWAL_REQUEST_DAYS = (10, 25)
 
 
 # Referral commission schedule
@@ -141,7 +142,7 @@ NETWORK_CHOICES = list(NETWORKS.items())
 # Seeded in development by ``flask --app run.py init-db --seed``. Never ship
 # these credentials or seed data into a production database.
 DEMO_ACCOUNTS = (
-    {"name": "Alex Morgan", "email": "alex@sigma.demo", "role": "Workspace owner"},
+    {"name": "Alex Morgan", "email": "alex@sigma.demo", "role": "Member"},
     {"name": "Maya Chen", "email": "maya@sigma.demo", "role": "Level 1 · invited by Alex"},
     {"name": "Jonas Reed", "email": "jonas@sigma.demo", "role": "Level 1 · invited by Maya"},
     {"name": "Priya Shah", "email": "priya@sigma.demo", "role": "Level 2 · invited by Jonas"},

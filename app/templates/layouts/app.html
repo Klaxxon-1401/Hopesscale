@@ -15,15 +15,6 @@
       </button>
     </div>
 
-    <div class="workspace-card">
-      <div class="workspace-icon">{% if current_user.role == 'admin' %}F{% else %}{{ current_tenant.name[:1]|upper }}{% endif %}</div>
-      <div class="workspace-copy">
-        <span>{% if current_user.role == 'admin' %}Platform{% else %}Workspace{% endif %}</span>
-        <strong>{% if current_user.role == 'admin' %}Operations{% else %}{{ current_tenant.name }}{% endif %}</strong>
-      </div>
-      <span class="workspace-check" title="{% if current_user.role == 'admin' %}Administrator{% else %}Tenant isolated{% endif %}">{{ icon("shield", 15) }}</span>
-    </div>
-
     <nav class="sidebar-nav" aria-label="Account">
       {% if current_user.role == 'admin' %}
       <span class="nav-label">Operations</span>
@@ -68,7 +59,7 @@
         <div class="avatar">{{ current_user.initials }}</div>
         <div class="user-card-copy">
           <strong>{{ current_user.full_name }}</strong>
-          <span>{{ current_user.role|capitalize }} · {{ current_tenant.name }}</span>
+          <span>{{ 'Administrator' if current_user.role == 'admin' else 'Member' }}</span>
           <small class="member-id" title="Full unique member ID">ID {{ current_user.id|string|upper }}</small>
         </div>
         <form method="post" action="{{ url_for('auth.logout') }}">

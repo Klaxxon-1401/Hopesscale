@@ -221,28 +221,6 @@
     });
   });
 
-  /* --------------------------------------------------------- signup toggle */
-  var signupForm = $("[data-signup-form]");
-  if (signupForm) {
-    var referralInput = signupForm.querySelector('input[name="referral_code"]');
-    var workspaceField = $("[data-workspace-field]");
-    var workspaceInput = workspaceField
-      ? workspaceField.querySelector("input")
-      : null;
-    var syncWorkspace = function () {
-      if (!workspaceField) return;
-      var invited = referralInput && referralInput.value.trim().length > 0;
-      workspaceField.hidden = Boolean(invited);
-      if (workspaceInput) {
-        workspaceInput.required = !invited;
-      }
-    };
-    if (referralInput) {
-      referralInput.addEventListener("input", syncWorkspace);
-      syncWorkspace();
-    }
-  }
-
   /* ---------------------------------------------------------- plan select */
   $$("[data-select-plan]").forEach(function (button) {
     button.addEventListener("click", function () {

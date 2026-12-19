@@ -53,7 +53,7 @@ def _unique_slug(base: str) -> str:
         suffixed = f"{candidate}-{secrets.token_hex(2)}"
         if not db.session.scalar(select(Tenant.id).where(Tenant.slug == suffixed)):
             return suffixed
-    raise ServiceError("Could not reserve a workspace address. Please try again.")
+    raise ServiceError("Could not create your account. Please try again.")
 
 
 def _unique_referral_code() -> str:
@@ -121,7 +121,7 @@ def register_user(
             )
         )
         if not referrer or referrer.tenant.status != "active":
-            raise ServiceError("That invite code is not valid or is no longer active.")
+            raise ServiceError("That referral code is not valid or is no longer active.")
         tenant = referrer.tenant
         joined = True
     else:

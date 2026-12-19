@@ -17,6 +17,7 @@ from ..constants import (
     DAILY_GROWTH_CENTS_PER_DEPOSIT,
     TIERS,
     WITHDRAWAL_FEE_BPS,
+    WITHDRAWAL_REQUEST_DAYS,
 )
 from ..utils import basis_points, mask_wallet_address, utc_today
 from . import ledger
@@ -295,8 +296,8 @@ def withdrawal_sources(user: User):
 
 def request_withdrawal(*, user: User, amount_cents: int, network: str,
                        destination_address: str, account_id: str, include_affiliate: bool = False):
-    if utc_today().day not in (10, 25):
-        raise ServiceError("Demo withdrawals open on the 10th and 25th (UTC).")
+    if utc_today().day not in WITHDRAWAL_REQUEST_DAYS:
+        raise ServiceError("Withdrawal requests open on the 10th and 25th (UTC).")
     _user_wallet(user)
     sources, affiliate = withdrawal_sources(user)
     row = sources.get(account_id)

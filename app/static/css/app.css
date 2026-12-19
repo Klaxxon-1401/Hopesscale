@@ -1040,7 +1040,6 @@ code {
 
 .nav-signin { color: var(--bone-dim); font-size: var(--text-sm); }
 .nav-signin:hover { color: var(--gold); }
-.header-workspace { max-width: 180px; overflow: hidden; color: var(--muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .mobile-cta { color: var(--gold) !important; font-weight: 700; }
 .prototype-dot { display: inline-block; flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: var(--text-xs); }
@@ -3011,52 +3010,6 @@ code {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-}
-
-.workspace-card {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  margin: var(--space-md) var(--space-lg) 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: rgba(245, 243, 237, 0.03);
-}
-
-.workspace-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: rgba(255, 214, 0, 0.1);
-  color: var(--gold);
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-}
-
-.workspace-copy {
-  display: grid;
-  min-width: 0;
-}
-
-.workspace-copy span {
-  color: var(--faint);
-  font-size: var(--text-xs);
-}
-
-.workspace-copy strong {
-  overflow: hidden;
-  color: var(--bone-dim);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-check {
-  color: var(--gold);
 }
 
 .sidebar-lower {
@@ -7622,7 +7575,6 @@ a.pagination-link:hover {
 .admin-shell .admin-table .reference { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--text-xs); }
 .admin-shell .admin-table .user-link { color: var(--gold); font-weight: 600; }
 .admin-shell .admin-table .user-link:hover { text-decoration: underline; }
-.admin-shell .admin-table .tenant-badge,
 .admin-shell .admin-table .network-badge,
 .admin-shell .admin-table .role-badge,
 .admin-shell .admin-table .status-badge {
@@ -7651,13 +7603,8 @@ a.pagination-link:hover {
 .admin-shell .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-lg) var(--space-xl); border-bottom: 1px solid var(--line); background: var(--ink-2); }
 .admin-shell .section-head h3 { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-lg); }
 .admin-shell .section-count { color: var(--faint); font-size: var(--text-sm); }
-.admin-shell .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); padding: var(--space-lg) var(--space-xl); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.admin-shell .filter-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
-.admin-shell .filter-select,
 .admin-shell .external-tx-input { min-height: 42px; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--ink-2); color: var(--bone); font-size: var(--text-sm); }
-.admin-shell .filter-select { min-width: min(280px, 100%); }
 .admin-shell .external-tx-input { width: min(220px, 100%); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.admin-shell .filter-select:focus,
 .admin-shell .external-tx-input:focus { border-color: var(--gold); outline: none; box-shadow: 0 0 0 3px rgba(255, 214, 0, 0.12); }
 .admin-shell .withdrawal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .admin-shell .withdrawal-actions form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
@@ -7690,8 +7637,7 @@ a.pagination-link:hover {
   .admin-shell .user-edit-form { grid-template-columns: 1fr; }
   .admin-shell .user-edit-form .form-note,
   .admin-shell .user-edit-form .form-actions { grid-column: 1; }
-  .admin-shell .section-head,
-  .admin-shell .filter-bar { padding: var(--space-md); }
+  .admin-shell .section-head { padding: var(--space-md); }
 }
 
 @media (max-width: 480px) {

@@ -14,7 +14,6 @@
     {{ logo() }}
     <div class="header-actions">
       {% if current_user %}
-        <span class="header-workspace">{{ current_tenant.name }}</span>
         <a class="button button-small button-primary" href="{{ url_for('dashboard.index') }}">Open dashboard {{ icon("arrow-up-right", 15) }}</a>
       {% else %}
         <a class="nav-signin" href="{{ url_for('auth.login') }}">Sign in</a>

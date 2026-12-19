@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import pytest
 from sqlalchemy import func, select
 
 from app.extensions import db
-from app.models import Transaction
+from app.models import Investment, Transaction
 from app.services.errors import ServiceError
 from app.services.wallet import (
+    credit_due_deposit_growth,
     demo_approve_withdrawal,
     demo_confirm_deposit,
     demo_reject_withdrawal,
@@ -69,114 +72,93 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
         )
 
 
-def test_withdrawal_reserves_and_rejection_refunds(app):
-    user = make_user(email="withdraw@example.com", workspace_name="Withdraw House")
-    fund_wallet(user, 100_000)
+@pytest.fixture
+def eligible_account(monkeypatch):
+    user = make_user(email="withdraw@example.com")
+    deposit = fund_wallet(user, 100_000)
+    day = date(2027, 1, 10)
+    deposit.details = {
+        **deposit.details,
+        "daily_growth_starts_on": (day - timedelta(days=249)).isoformat(),
+    }
+    db.session.commit()
+    monkeypatch.setattr("app.services.wallet.utc_today", lambda: day)
+    credit_due_deposit_growth(user=user, as_of=day)
+    return user, str(deposit.investment_id)
 
-    request = request_withdrawal(
-        user=user,
-        amount_cents=30_000,
-        network="ethereum",
-        destination_address="0x" + "cd" * 20,
-    )
+
+def test_withdrawal_reserves_and_rejection_refunds(app, eligible_account):
+    user, account_id = eligible_account
+    before = wallet_totals(user)["available_cents"]
+    args = dict(user=user, account_id=account_id, amount_cents=3000,
+                network="ethereum", destination_address="0x" + "cd" * 20)
+    request = request_withdrawal(**args)
     assert request.status == "pending"
-    totals = wallet_totals(user)
-    assert totals["available_cents"] == 70_000
-    assert totals["pending_cents"] == 30_000
+    assert wallet_totals(user)["available_cents"] == before - 3030
+    assert wallet_totals(user)["pending_cents"] == 3030
 
     demo_reject_withdrawal(user=user, transaction_id=request.id)
-    totals = wallet_totals(user)
-    assert totals["available_cents"] == 100_000
-    assert totals["pending_cents"] == 0
-    assert db.session.get(Transaction, request.id).status == "rejected"
+    assert wallet_totals(user)["available_cents"] == before
+    assert wallet_totals(user)["pending_cents"] == 0
+    assert request.status == "rejected"
+    assert db.session.scalar(select(func.count(Transaction.id)).where(
+        Transaction.user_id == user.id, Transaction.kind == "withdrawal_refund"
+    )) == 1
 
-    refunds = db.session.scalar(
-        select(func.count(Transaction.id)).where(
-            Transaction.user_id == user.id,
-            Transaction.kind == "withdrawal_refund",
-        )
-    )
-    assert refunds == 1
-
-    again = request_withdrawal(
-        user=user,
-        amount_cents=40_000,
-        network="ethereum",
-        destination_address="0x" + "cd" * 20,
-    )
+    again = request_withdrawal(**args)
     demo_approve_withdrawal(user=user, transaction_id=again.id)
-    totals = wallet_totals(user)
-    assert totals["available_cents"] == 60_000
-    assert totals["pending_cents"] == 0
-    assert db.session.get(Transaction, again.id).status == "completed"
+    assert wallet_totals(user)["available_cents"] == before - 3030
+    assert wallet_totals(user)["pending_cents"] == 0
+    assert again.status == "completed"
 
 
-def test_withdrawal_cannot_exceed_available_balance(app):
-    user = make_user(email="overdraw@example.com", workspace_name="Overdraw House")
-    fund_wallet(user, 10_000)
-    with pytest.raises(ServiceError):
+def test_withdrawal_cannot_exceed_available_balance(app, eligible_account):
+    user, account_id = eligible_account
+    before = wallet_totals(user)["available_cents"]
+    with pytest.raises(ServiceError, match="cannot cover"):
         request_withdrawal(
-            user=user,
-            amount_cents=20_000,
-            network="ethereum",
-            destination_address="0x" + "cd" * 20,
+            user=user, account_id=account_id, amount_cents=before,
+            network="ethereum", destination_address="0x" + "cd" * 20,
         )
+    assert wallet_totals(user)["available_cents"] == before
+    assert wallet_totals(user)["pending_cents"] == 0
 
 
 def test_cross_tenant_actions_are_denied(app, client):
-    owner = make_user(
-        email="owner-a@example.com",
-        workspace_name="Tenant A",
-        full_name="Owner A",
-    )
-    outsider = make_user(
-        email="owner-b@example.com",
-        workspace_name="Tenant B",
-        full_name="Owner B",
-    )
-    fund_wallet(owner, 100_000)
-
-    deposit = request_deposit(
-        user=owner,
-        amount_cents=10_000,
-        network="ethereum",
+    owner = make_user(email="owner-a@example.com")
+    outsider = make_user(email="owner-b@example.com")
+    confirmed = fund_wallet(owner, 100_000)
+    pending = request_deposit(
+        user=owner, amount_cents=100_000, network="ethereum",
         source_address="0x" + "ab" * 20,
     )
+
+    with pytest.raises(ServiceError, match="not found"):
+        demo_confirm_deposit(user=outsider, transaction_id=pending.id)
+    assert pending.status == "pending"
+
     login(client, outsider.email)
-    # Another tenant's pending deposit cannot be confirmed by ID.
-    response = client.post(
-        f"/wallet/deposits/{deposit.id}/confirm", follow_redirects=False
-    )
+    response = client.post(f"/portfolio/{confirmed.investment_id}/simulate-return")
     assert response.status_code == 302
-    db.session.expire_all()
-    assert db.session.get(Transaction, deposit.id).status == "pending"
-
-    # Another tenant's investment cannot be settled by ID.
-    from app.services.investments import create_investment
-
-    investment = create_investment(
-        user=owner, plan_code="foundation", amount_cents=10_000
-    )
-    response = client.post(
-        f"/portfolio/{investment.id}/simulate-return", follow_redirects=False
-    )
-    assert response.status_code == 302
-    db.session.expire_all()
-    assert db.session.get(type(investment), investment.id).months_credited == 0
+    assert b"Investment not found" in client.get(response.location).data
+    assert db.session.get(Investment, confirmed.investment_id).installments_credited == 0
 
 
 def test_activity_filters_scope_to_current_user(app, client):
     user = make_user(email="activity@example.com", workspace_name="Activity House")
-    fund_wallet(user, 50_000)
+    own = fund_wallet(user, 100_000)
+    other = fund_wallet(make_user(email="other-activity@example.com"), 100_000)
     login(client, user.email)
 
     deposits = client.get("/activity?kind=deposit")
     assert deposits.status_code == 200
     table = deposits.data.split(b"<tbody>", 1)[1].split(b"</tbody>", 1)[0]
-    assert b"Deposit via Ethereum" in table
-    assert b"allocation" not in table
+    assert own.reference.encode() in table
+    assert other.reference.encode() not in table
+    assert b"Funded Finpulse" not in table
 
     investments = client.get("/activity?kind=investment")
     assert investments.status_code == 200
-    assert b"No entries match this filter" in investments.data
+    assert b"Funded Finpulse Capital account" in investments.data
+    assert own.reference.encode() not in investments.data
 

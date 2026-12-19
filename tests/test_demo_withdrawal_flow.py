@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.extensions import db
 from app.models import Investment, Transaction
 from app.services.wallet import withdrawal_sources
+from app.utils import add_months
 from tests.conftest import fund_wallet, login, make_user
 
 
@@ -32,7 +33,15 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     login(client, member.email)
     reviewer = app.test_client()
     login(reviewer, admin.email)
-    assert client.get("/wallet").status_code == 200
+    wallet = client.get("/wallet")
+    assert wallet.status_code == 200
+    next_window = day.replace(day=25) if window_day == 10 else add_months(day.replace(day=10), 1)
+    assert next_window.strftime("%b %d, %Y").encode() in wallet.data
+    assert b"Requests open today" in wallet.data
+    assert b"$74.70 to unlock" in wallet.data
+    assert b"available for withdrawal before the fee" in wallet.data
+    assert b"Affiliate balance available for withdrawal: $30.00" in wallet.data
+    assert b"Scheduled credits to your wallet" in client.get("/dashboard").data
     rows, commissions = withdrawal_sources(member)
     assert rows[str(first.id)]["daily"] == 7500
     assert commissions == 3000
@@ -41,6 +50,7 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
                 network="ethereum", destination_address="0x" + "cd" * 20,
                 acknowledge="y", include_affiliate="y")
     today = day.replace(day=9)
+    assert b"Requests closed today" in client.get("/wallet").data
     assert client.post("/wallet/withdraw", data=form).status_code == 400
     today = day
     assert client.post("/wallet/withdraw", data={**form, "account_id": str(second.id)}).status_code == 400

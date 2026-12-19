@@ -76,7 +76,7 @@ def signup():
                 full_name=form.full_name.data,
                 email=form.email.data,
                 password=form.password.data,
-                workspace_name=form.workspace_name.data,
+                workspace_name=f"{form.full_name.data[:52]} account",
                 referral_code=form.referral_code.data,
                 tier_code=form.tier_code.data,
                 user_agent=request.user_agent.string,
@@ -86,15 +86,7 @@ def signup():
         else:
             start_session(result.user)
             record_login(result.user)
-            if result.joined_workspace:
-                flash(
-                    f"Welcome to {result.tenant.name}. Your account is ready.", "success"
-                )
-            else:
-                flash(
-                    f"{result.tenant.name} is ready. Fund your wallet to open a position.",
-                    "success",
-                )
+            flash("Your account is ready.", "success")
             return redirect(url_for("dashboard.index"))
 
     preview = _referrer_preview(form.referral_code.data or invite_param)

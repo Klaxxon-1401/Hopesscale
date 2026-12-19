@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
 
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import select, func
@@ -26,20 +25,15 @@ from ..services.wallet import (
     credit_due_deposit_growth,
 )
 
-if TYPE_CHECKING:
-    from ..models import Tenant
-
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
-def _get_pending_deposits(tenant_id: uuid.UUID | None = None):
-    """Get all pending deposit transactions, optionally filtered by tenant."""
+def _get_pending_deposits():
+    """Get all pending deposit transactions."""
     query = select(Transaction).where(
         Transaction.kind == "deposit",
         Transaction.status == "pending",
     )
-    if tenant_id:
-        query = query.where(Transaction.tenant_id == tenant_id)
     return list(
         db.session.scalars(
             query.order_by(Transaction.created_at.desc()).limit(200)
@@ -47,27 +41,15 @@ def _get_pending_deposits(tenant_id: uuid.UUID | None = None):
     )
 
 
-def _get_pending_withdrawals(tenant_id: uuid.UUID | None = None):
-    """Get all pending withdrawal transactions, optionally filtered by tenant."""
+def _get_pending_withdrawals():
+    """Get all pending withdrawal transactions."""
     query = select(Transaction).where(
         Transaction.kind == "withdrawal",
         Transaction.status == "pending",
     )
-    if tenant_id:
-        query = query.where(Transaction.tenant_id == tenant_id)
     return list(
         db.session.scalars(
             query.order_by(Transaction.created_at.desc()).limit(200)
-        ).all()
-    )
-
-
-def _get_all_tenants():
-    """Get all active tenants with user counts."""
-    from ..models import Tenant
-    return list(
-        db.session.scalars(
-            select(Tenant).where(Tenant.status == "active").order_by(Tenant.name)
         ).all()
     )
 
@@ -76,12 +58,8 @@ def _get_all_tenants():
 @admin_required
 def dashboard():
     """Admin dashboard showing pending operations across all tenants."""
-    tenant_id = request.args.get("tenant_id")
-    tenant_uuid = uuid.UUID(tenant_id) if tenant_id else None
-
-    pending_deposits = _get_pending_deposits(tenant_uuid)
-    pending_withdrawals = _get_pending_withdrawals(tenant_uuid)
-    tenants = _get_all_tenants()
+    pending_deposits = _get_pending_deposits()
+    pending_withdrawals = _get_pending_withdrawals()
 
     # Summary stats
     total_pending_deposits = sum(t.amount_cents for t in pending_deposits)
@@ -91,8 +69,6 @@ def dashboard():
         "admin/dashboard.html",
         pending_deposits=pending_deposits,
         pending_withdrawals=pending_withdrawals,
-        tenants=tenants,
-        selected_tenant_id=tenant_uuid,
         total_pending_deposits=total_pending_deposits,
         total_pending_withdrawals=total_pending_withdrawals,
         active_page="admin",
@@ -116,7 +92,7 @@ def approve_deposit(transaction_id: uuid.UUID):
             f"Deposit {transaction.reference} approved. Account {str(transaction.investment_id).upper()} opened for {transaction.user.full_name}; a ${bonus_cents / 100:,.2f} spot bonus was added to their wallet.",
             "success",
         )
-    return redirect(url_for("admin.dashboard", tenant_id=request.args.get("tenant_id")))
+    return redirect(url_for("admin.dashboard"))
 
 
 @admin_bp.post("/deposits/<uuid:transaction_id>/reject")
@@ -131,7 +107,7 @@ def reject_deposit(transaction_id: uuid.UUID):
     else:
         flash(f"Deposit {transaction.reference} rejected.", "success")
 
-    return redirect(url_for("admin.dashboard", tenant_id=request.args.get("tenant_id")))
+    return redirect(url_for("admin.dashboard"))
 
 
 @admin_bp.post("/withdrawals/<uuid:transaction_id>/approve")
@@ -142,7 +118,7 @@ def approve_withdrawal(transaction_id: uuid.UUID):
 
     if not external_tx_id:
         flash("External transaction ID is required to approve a withdrawal.", "error")
-        return redirect(url_for("admin.dashboard", tenant_id=request.args.get("tenant_id")))
+        return redirect(url_for("admin.dashboard"))
 
     try:
         transaction = admin_confirm_withdrawal(
@@ -152,7 +128,7 @@ def approve_withdrawal(transaction_id: uuid.UUID):
         )
     except ServiceError as exc:
         flash(exc.message, "error")
-        return redirect(url_for("admin.dashboard", tenant_id=request.args.get("tenant_id")))
+        return redirect(url_for("admin.dashboard"))
     net_cents = transaction.details.get("requested_net_cents", transaction.amount_cents)
     fee_cents = transaction.details.get("service_fee_cents", 0)
     flash(
@@ -160,7 +136,7 @@ def approve_withdrawal(transaction_id: uuid.UUID):
         "success",
     )
 
-    return redirect(url_for("admin.dashboard", tenant_id=request.args.get("tenant_id")))
+    return redirect(url_for("admin.dashboard"))
 
 
 @admin_bp.post("/withdrawals/<uuid:transaction_id>/reject")
@@ -179,7 +155,7 @@ def reject_withdrawal(transaction_id: uuid.UUID):
             "success",
         )
 
-    return redirect(url_for("admin.dashboard", tenant_id=request.args.get("tenant_id")))
+    return redirect(url_for("admin.dashboard"))
 
 
 @admin_bp.get("/users")
@@ -250,9 +226,6 @@ def edit_user(user_id: uuid.UUID):
         return redirect(url_for("admin.users"))
 
     form = AdminUserForm(obj=user)
-    if request.method == "GET":
-        form.workspace_name.data = user.tenant.name
-
     if form.validate_on_submit():
         email = normalize_email(form.email.data)
         referral_code = normalize_referral_code(form.referral_code.data)
@@ -286,7 +259,6 @@ def edit_user(user_id: uuid.UUID):
             user.tier_code = form.tier_code.data
             user.status = form.status.data
             user.referral_code = referral_code
-            user.tenant.name = form.workspace_name.data
             if form.new_password.data:
                 user.set_password(form.new_password.data)
             try:

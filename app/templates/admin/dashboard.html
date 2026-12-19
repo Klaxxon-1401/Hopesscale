@@ -37,24 +37,6 @@
     </div>
   </div>
 
-  <!-- Tenant filter -->
-  <div class="filter-bar">
-    <form class="filter-form" method="get">
-      <label for="tenant_id" class="sr-only">Filter by workspace</label>
-      <select name="tenant_id" id="tenant_id" class="filter-select" onchange="this.form.submit()">
-        <option value="">All workspaces</option>
-        {% for tenant in tenants %}
-        <option value="{{ tenant.id }}" {% if tenant.id == selected_tenant_id %}selected{% endif %}>
-          {{ tenant.name }} ({{ tenant.slug }})
-        </option>
-        {% endfor %}
-      </select>
-      {% if selected_tenant_id %}
-      <a class="button button-ghost button-sm" href="{{ url_for('admin.dashboard') }}">Clear filter</a>
-      {% endif %}
-    </form>
-  </div>
-
   <!-- Pending Deposits -->
   <section class="section-card">
     <div class="section-head">
@@ -68,7 +50,6 @@
           <tr>
             <th>Reference</th>
             <th>User</th>
-            <th>Workspace</th>
             <th>Amount</th>
             <th>Network</th>
             <th>Source address</th>
@@ -87,9 +68,6 @@
             <td>
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
               <br><small style="color: var(--faint);">{{ tx.user.email }}</small>
-            </td>
-            <td>
-              <span class="tenant-badge">{{ tx.user.tenant.name }}</span>
             </td>
             <td>
               <span class="amount positive">${{ "{:,.2f}".format(tx.amount_cents / 100) }}</span>
@@ -113,11 +91,11 @@
             <td style="font-size: var(--text-xs); color: var(--muted);">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
             <td>
               <div class="withdrawal-actions">
-                <form method="post" action="{{ url_for('admin.approve_deposit', transaction_id=tx.id, tenant_id=selected_tenant_id) }}">
+                <form method="post" action="{{ url_for('admin.approve_deposit', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="button button-primary button-sm" type="submit" {% if not valid_deposit %}disabled{% endif %}>{{ icon("check", 14) }} Verify + credit bonus</button>
                 </form>
-                <form method="post" action="{{ url_for('admin.reject_deposit', transaction_id=tx.id, tenant_id=selected_tenant_id) }}">
+                <form method="post" action="{{ url_for('admin.reject_deposit', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="button button-secondary button-sm" type="submit">{{ icon("x", 14) }} Reject</button>
                 </form>
@@ -149,7 +127,6 @@
           <tr>
             <th>Reference</th>
             <th>User</th>
-            <th>Workspace</th>
             <th>Net to send</th>
             <th>Fee</th>
             <th>Reserved demo funds</th>
@@ -167,9 +144,6 @@
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
               <br><small style="color: var(--faint);">{{ tx.user.email }}</small>
             </td>
-            <td>
-              <span class="tenant-badge">{{ tx.user.tenant.name }}</span>
-            </td>
             <td><span class="amount negative">${{ "{:,.2f}".format(tx.details.get("requested_net_cents", tx.amount_cents) / 100) }}</span></td>
             <td>${{ "{:,.2f}".format(tx.details.get("service_fee_cents", 0) / 100) }}</td>
             <td>{{ tx.amount_cents|money }}
@@ -185,7 +159,7 @@
             <td style="font-size: var(--text-xs); color: var(--muted);">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
             <td>
               <div class="withdrawal-actions">
-                <form method="post" action="{{ url_for('admin.approve_withdrawal', transaction_id=tx.id, tenant_id=selected_tenant_id) }}" style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
+                <form method="post" action="{{ url_for('admin.approve_withdrawal', transaction_id=tx.id) }}" style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input
                     type="text"
@@ -197,7 +171,7 @@
                   >
                   <button class="button button-primary button-sm" type="submit">{{ icon("check", 14) }} Approve demo payout</button>
                 </form>
-                <form method="post" action="{{ url_for('admin.reject_withdrawal', transaction_id=tx.id, tenant_id=selected_tenant_id) }}">
+                <form method="post" action="{{ url_for('admin.reject_withdrawal', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="button button-secondary button-sm" type="submit">{{ icon("x", 14) }} Reject</button>
                 </form>

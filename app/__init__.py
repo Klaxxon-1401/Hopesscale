@@ -144,7 +144,6 @@ def _register_template_helpers(app: Flask) -> None:
     def inject_globals():
         return {
             "current_user": g.get("user"),
-            "current_tenant": g.get("tenant"),
             "account_notice": g.get("account_notice"),
             "wallet": g.get("wallet"),
             "plans": PLANS,
@@ -205,7 +204,7 @@ def _register_error_handlers(app: Flask) -> None:
                 "errors/error.html",
                 code=404,
                 title="We could not find that page",
-                message="The link may be old, or the record may belong to another workspace.",
+                message="The link may be old, or this record may be unavailable to your account.",
             ),
             404,
         )

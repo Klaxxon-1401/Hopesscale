@@ -2,7 +2,7 @@
 {% from "components/ui.html" import icon %}
 
 {% block title %}Edit {{ user.full_name }} · Admin{% endblock %}
-{% block meta_description %}Edit an account's identity, access, and workspace details.{% endblock %}
+{% block meta_description %}Edit an account's identity and access.{% endblock %}
 
 {% block app_content %}
 <div class="shell admin-shell">
@@ -10,7 +10,7 @@
     <div class="page-head-copy">
       <span class="eyebrow">{{ icon("users", 16) }} Admin / User account</span>
       <h1>Edit account.</h1>
-      <p>{{ user.email }} · {{ user.tenant.name }}</p>
+      <p>{{ user.email }}</p>
     </div>
     <div class="page-actions">
       <a class="button button-secondary" href="{{ url_for('admin.users') }}">Back to all users</a>
@@ -52,17 +52,12 @@
         {% for error in form.referral_code.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
       </div>
       <div class="field">
-        {{ form.workspace_name.label(class="field-label") }}
-        {{ form.workspace_name(class="field-input") }}
-        {% for error in form.workspace_name.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
-      </div>
-      <div class="field">
         {{ form.new_password.label(class="field-label") }}
         {{ form.new_password(class="field-input", autocomplete="new-password", placeholder="Leave blank to keep current password") }}
         {% for error in form.new_password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
       </div>
 
-      <p class="form-note">Everyone in {{ user.tenant.name }} shares this workspace name. Use Wallet review to handle deposit and withdrawal requests. Changing the password does not show the current one.</p>
+      <p class="form-note">Use Wallet review to handle deposit and withdrawal requests. Changing the password does not show the current one.</p>
       <div class="form-actions">
         <button class="button button-primary" type="submit">Save changes</button>
         <a class="button button-secondary" href="{{ url_for('admin.users') }}">Cancel</a>

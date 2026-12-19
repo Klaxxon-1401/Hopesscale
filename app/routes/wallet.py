@@ -5,8 +5,9 @@ from __future__ import annotations
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import select
 
+from ..constants import WITHDRAWAL_REQUEST_DAYS
 from ..extensions import db, limiter
-from ..utils import utc_today
+from ..utils import add_months, utc_today
 from ..forms import DepositForm, WithdrawalForm
 from ..models import Transaction, User
 from ..security import login_required
@@ -31,12 +32,24 @@ def _wallet_context(
     recent = _query_transactions(g.user, kind=None, pending=False)
     totals = wallet_totals(g.user)
     accounts, affiliate = withdrawal_sources(g.user)
+    today = utc_today()
+    next_month = add_months(today.replace(day=1), 1)
+    next_window = next(
+        (today.replace(day=day) for day in WITHDRAWAL_REQUEST_DAYS if day > today.day),
+        next_month.replace(day=WITHDRAWAL_REQUEST_DAYS[0]),
+    )
+    for account in accounts.values():
+        account["withdrawable"] = (
+            max(0, min(account["available"], totals["available_cents"]))
+            if account["daily"] >= account["required"] else 0
+        )
     return {
         "totals": totals,
         "withdrawal_accounts": accounts.values(),
         "has_eligible_account": any(a["daily"] >= a["required"] for a in accounts.values()),
-        "affiliate_available": min(affiliate, totals["available_cents"]),
-        "withdrawal_open": utc_today().day in (10, 25),
+        "affiliate_available": max(0, min(affiliate, totals["available_cents"])),
+        "withdrawal_open": today.day in WITHDRAWAL_REQUEST_DAYS,
+        "next_withdrawal_window": next_window,
         "deposit_form": deposit_form or DepositForm(),
         "withdrawal_form": withdrawal_form or WithdrawalForm(),
         "deposit_addresses": current_app.config["DEPOSIT_ADDRESSES"],

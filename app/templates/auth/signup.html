@@ -1,13 +1,12 @@
 {% extends "layouts/auth.html" %}
 {% from "components/ui.html" import icon, field %}
 
-{% block title %}Create your workspace · Finpulse Capital{% endblock %}
+{% block title %}Create an account · Finpulse Capital{% endblock %}
 
 {% block auth_content %}
 <div class="auth-heading auth-heading-compact">
   <span class="eyebrow"><span class="eyebrow-line"></span> Create an account</span>
   <h1>Make it<br><em>your own.</em></h1>
-  <p>Create a new workspace, or join someone else’s with their invite code.</p>
 </div>
 
 {% if invite_code %}
@@ -16,31 +15,30 @@
     <span class="invite-icon">{{ icon("users", 18) }}</span>
     <div>
       <strong>You were invited by {{ referrer_preview.private_name }}</strong>
-    <p>You’ll join <b>{{ referrer_preview.tenant.name }}</b>.</p>
     </div>
     <span class="invite-code">{{ invite_code }}</span>
   </div>
   {% else %}
   <div class="notice notice-warning">
     <span>{{ icon("info", 17) }}</span>
-    <p>We couldn’t find invite code <strong>{{ invite_code }}</strong>. Check the code, or create a new workspace.</p>
+    <p>We couldn’t find referral code <strong>{{ invite_code }}</strong>. Check the code or leave it blank.</p>
   </div>
   {% endif %}
 {% endif %}
 
-<form class="auth-form" method="post" action="{{ url_for('auth.signup') }}" novalidate data-signup-form>
+<form class="auth-form" method="post" action="{{ url_for('auth.signup') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
   <div class="signup-columns">
     <div class="signup-identity-fields">
       <div class="form-split">
-        {{ field(form.full_name, label="Full name", placeholder="Jordan Lee", autocomplete="name") }}
-        {{ field(form.email, label="Email address", placeholder="you@example.com", autocomplete="email", inputmode="email") }}
+        {{ field(form.full_name, label="Full name (Required)", placeholder="Jordan Lee", autocomplete="name") }}
+        {{ field(form.email, label="Email address (Required)", placeholder="you@example.com", autocomplete="email", inputmode="email") }}
       </div>
 
       <div class="field{% if form.password.errors %} has-error{% endif %}">
         <div class="field-label-row">
-          <label class="field-label" for="{{ form.password.id }}">Password</label>
+          <label class="field-label" for="{{ form.password.id }}">Password (Required)</label>
           <span class="field-aux">12+ characters</span>
         </div>
         <div class="password-wrap">
@@ -51,7 +49,7 @@
         {% for error in form.password.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
       </div>
 
-      {{ field(form.confirm_password, label="Confirm password", placeholder="Repeat your password", autocomplete="new-password") }}
+      {{ field(form.confirm_password, label="Confirm password (Required)", placeholder="Repeat your password", autocomplete="new-password") }}
     </div>
 
     <fieldset class="account-tier-field">
@@ -62,8 +60,8 @@
           <input type="hidden" name="{{ form.tier_code.name }}" value="{{ code }}">
           <span class="account-tier-card-body">
             <span class="account-tier-title"><strong>{{ tier.name }}</strong><span>{{ tier.spot_bonus_bps / 100 }}% spot</span></span>
-            <span class="account-tier-price">Deposit per account: ${{ "{:,.0f}".format(tier.entry_amount_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.entry_amount_inr) }}</span>
-            <span class="account-tier-return">${{ "{:,.2f}".format(tier.monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.monthly_return_inr) }} monthly</span>
+            <span class="account-tier-price">Deposit per account: ${{ "{:,.0f}".format(tier.entry_amount_usd_cents / 100) }}</span>
+            <span class="account-tier-return">₹{{ "{:,.0f}".format(tier.monthly_return_inr) }} monthly</span>
             <span class="account-tier-detail">₹6,500 per installment on the 10th and 25th · {{ tier.term_months }} months</span>
             <span class="account-tier-detail">Levels:
               {% for rate in tier.referral_rates_bps %}{{ "%.2f"|format(rate / 100) }}%{% if not loop.last %} · {% endif %}{% endfor %}
@@ -73,23 +71,15 @@
         {% endfor %}
       </div>
       {% for error in form.tier_code.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
-      <p class="field-hint">Rupee figures follow the supplied plan sheet; USD equivalents use ₹105 per $1.</p>
     </fieldset>
   </div>
 
-  <div class="auth-divider"><span>Workspace or invitation</span></div>
+  {{ field(form.referral_code, placeholder="e.g. K7M4PZQX", autocomplete="off") }}
 
-  <div class="form-split">
-    {{ field(form.referral_code, label="Invite code (optional)", placeholder="e.g. K7M4PZQX", hint="Use a code to join someone’s workspace.", autocomplete="off") }}
-    <div data-workspace-field>
-      {{ field(form.workspace_name, label="Workspace name", placeholder="e.g. Northstar Circle", hint="Only used when you are not joining with a code.", autocomplete="organization") }}
-    </div>
-  </div>
-
-  {{ field(form.accept_terms, label="I understand this is a demo, not a real investment service") }}
+  {{ field(form.accept_terms, label="I understand this is a demo, not a real investment service (Required)") }}
 
   <button class="button button-primary button-full button-large auth-submit" type="submit">
-    <span>Create workspace</span>{{ icon("arrow-up-right", 17) }}
+    <span>Create account</span>{{ icon("arrow-up-right", 17) }}
   </button>
 </form>
 

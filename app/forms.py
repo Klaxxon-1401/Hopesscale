@@ -80,13 +80,8 @@ class SignupForm(FlaskForm):
             EqualTo("password", message="Passwords do not match."),
         ],
     )
-    workspace_name = StringField(
-        "Workspace name",
-        filters=[_strip],
-        validators=[Length(max=60)],
-    )
     referral_code = StringField(
-        "Invite code",
+        "Use a referral code",
         filters=[_strip],
         validators=[Length(max=16)],
     )
@@ -98,19 +93,7 @@ class SignupForm(FlaskForm):
 
     def validate_referral_code(self, field) -> None:
         if field.data and not is_valid_referral_code(normalize_referral_code(field.data)):
-            raise ValidationError("Enter a valid invite code.")
-
-    def validate(self, extra_validators=None) -> bool:
-        # Validate the declared fields first, then enforce the conditional rule:
-        # a workspace name is required only for self-service workspace creation.
-        # Invited members join the inviter's existing workspace.
-        valid = super().validate(extra_validators=extra_validators)
-        if not self.referral_code.data and not self.workspace_name.data:
-            self.workspace_name.errors.append(
-                "Choose a workspace name, or use an invite code."
-            )
-            valid = False
-        return valid
+            raise ValidationError("Enter a valid referral code.")
 
 
 class LoginForm(FlaskForm):
@@ -137,7 +120,7 @@ class AdminUserForm(FlaskForm):
     )
     role = SelectField(
         "Role",
-        choices=[("investor", "Investor"), ("owner", "Workspace owner"), ("admin", "Administrator")],
+        choices=[("investor", "Investor"), ("owner", "Member (account owner)"), ("admin", "Administrator")],
         validators=[DataRequired()],
     )
     tier_code = SelectField(
@@ -152,9 +135,6 @@ class AdminUserForm(FlaskForm):
         "Referral code",
         filters=[lambda value: normalize_referral_code(_strip(value))],
         validators=[DataRequired(), Length(min=4, max=16)],
-    )
-    workspace_name = StringField(
-        "Workspace name", filters=[_strip], validators=[DataRequired(), Length(min=2, max=80)]
     )
     new_password = PasswordField(
         "Set a new password",

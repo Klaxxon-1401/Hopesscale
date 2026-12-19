@@ -31,7 +31,6 @@ def test_signup_creates_tenant_user_and_wallet(client):
             "email": "jordan@example.com",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
-            "workspace_name": "Jordan Capital",
             "referral_code": "",
             "accept_terms": "y",
         },
@@ -45,7 +44,7 @@ def test_signup_creates_tenant_user_and_wallet(client):
     assert user.role == "owner"
     assert user.password_hash != DEFAULT_PASSWORD
     assert user.check_password(DEFAULT_PASSWORD)
-    assert user.tenant.name == "Jordan Capital"
+    assert user.tenant.name == "Jordan Lee account"
     assert user.wallet.available_balance_cents == 0
 
     with client.session_transaction() as session:
@@ -66,7 +65,6 @@ def test_signup_with_invite_joins_referrer_workspace(client):
             "email": "invited@example.com",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
-            "workspace_name": "",
             "referral_code": referrer.referral_code,
             "accept_terms": "y",
         },
@@ -88,7 +86,7 @@ def test_signup_with_invite_joins_referrer_workspace(client):
     assert edge.code_used == referrer.referral_code
 
 
-def test_signup_rejects_short_password_and_missing_workspace(client):
+def test_signup_rejects_short_password_and_missing_acknowledgment(client):
     short = client.post(
         "/signup",
         data={
@@ -96,7 +94,6 @@ def test_signup_rejects_short_password_and_missing_workspace(client):
             "email": "short@example.com",
             "password": "short",
             "confirm_password": "short",
-            "workspace_name": "Short Workspace",
             "referral_code": "",
             "accept_terms": "y",
         },
@@ -108,17 +105,15 @@ def test_signup_rejects_short_password_and_missing_workspace(client):
     missing = client.post(
         "/signup",
         data={
-            "full_name": "No Workspace",
+            "full_name": "Missing Acknowledgment",
             "email": "none@example.com",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
-            "workspace_name": "",
             "referral_code": "",
-            "accept_terms": "y",
         },
     )
     assert missing.status_code == 200
-    assert b"Choose a workspace name" in missing.data
+    assert b"Please confirm that this is a demo." in missing.data
     assert db.session.scalar(select(func.count(User.id))) == 0
 
 
@@ -131,7 +126,6 @@ def test_duplicate_email_is_rejected(client):
             "email": "taken@example.com",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
-            "workspace_name": "Second",
             "referral_code": "",
             "accept_terms": "y",
         },
