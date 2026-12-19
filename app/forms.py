@@ -18,7 +18,7 @@ from wtforms import (
 )
 from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, ValidationError
 
-from .constants import NETWORK_CHOICES, TIER_CHOICES
+from .constants import ACCOUNT_DEPOSIT_CENTS, ACCOUNT_DEPOSIT_ERROR, NETWORK_CHOICES, TIER_CHOICES
 from .services.payments import validate_wallet_address
 from .services.errors import ServiceError
 from .utils import is_valid_referral_code, normalize_referral_code, parse_money_to_cents
@@ -49,7 +49,7 @@ class SignupForm(FlaskForm):
     tier_code = SelectField(
         "Account tier",
         choices=TIER_CHOICES,
-        default="tier1",
+        default="finpulse",
         validators=[DataRequired()],
     )
     full_name = StringField(
@@ -169,6 +169,7 @@ class AdminUserForm(FlaskForm):
 class DepositForm(FlaskForm):
     amount = StringField(
         "Amount",
+        default="1000.00",
         filters=[_strip],
         validators=[DataRequired()],
     )
@@ -195,9 +196,8 @@ class DepositForm(FlaskForm):
             cents = parse_money_to_cents(field.data)
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
-        minimum = current_app.config["DEPOSIT_MIN_CENTS"]
-        if cents < minimum:
-            raise ValidationError("Deposits must be at least $500.00.")
+        if cents != ACCOUNT_DEPOSIT_CENTS:
+            raise ValidationError(ACCOUNT_DEPOSIT_ERROR)
         field.cents = cents
 
     def validate_source_address(self, field) -> None:

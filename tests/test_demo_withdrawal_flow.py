@@ -16,13 +16,13 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     admin = make_user(email="reviewer@example.com")
     admin.role = "admin"
     db.session.commit()
-    fund_wallet(member, 50_000)
-    fund_wallet(member, 50_000)
-    fund_wallet(affiliate, 50_000)
+    fund_wallet(member, 100_000)
+    fund_wallet(member, 100_000)
+    fund_wallet(affiliate, 100_000)
     first, second = db.session.scalars(select(Investment).where(
         Investment.user_id == member.id).order_by(Investment.created_at)).all()
     day = date.today().replace(day=window_day)
-    for account, days in [(first, 124), (second, 0)]:
+    for account, days in [(first, 249), (second, 0)]:
         deposit = account.source_deposit
         deposit.details = {**deposit.details, "daily_growth_starts_on": (day - timedelta(days=days)).isoformat()}
     db.session.commit()
@@ -34,8 +34,8 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     login(reviewer, admin.email)
     assert client.get("/wallet").status_code == 200
     rows, commissions = withdrawal_sources(member)
-    assert rows[str(first.id)]["daily"] == 3750
-    assert commissions == 1000
+    assert rows[str(first.id)]["daily"] == 7500
+    assert commissions == 3000
     available = rows[str(first.id)]["available"]
     form = dict(account_id=str(first.id), amount=f"{available / 100:.2f}",
                 network="ethereum", destination_address="0x" + "cd" * 20,

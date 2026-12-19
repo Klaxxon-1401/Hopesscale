@@ -76,7 +76,7 @@
         <span class="panel-eyebrow">Payout tracking</span>
         <h2 id="admin-user-payouts-title">{{ user.full_name }}’s payouts</h2>
       </div>
-      <span class="chip">{{ tiers.get(user.tier_code).name }} · 10th and 20th</span>
+      <span class="chip">{{ tiers.get(user.tier_code).name }} · 10th and 25th</span>
     </div>
     <div class="stats-grid">
       <div class="stat-card"><span class="stat-label">Completed withdrawals</span><strong class="stat-value">{{ completed_withdrawals|length }}</strong></div>
@@ -86,7 +86,7 @@
     </div>
     <p class="payout-forecast-note">
       Completed withdrawals have been marked paid. Pending withdrawal requests still need review and payment.
-      {{ tiers[user.tier_code].name }} pays {{ "${:,.2f}".format(tiers[user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[user.tier_code].monthly_return_inr) }} per month for {{ tiers[user.tier_code].term_months }} months, split on the 10th and 20th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus and add $0.30 per day.
+      {{ tiers[user.tier_code].name }} pays {{ "${:,.2f}".format(tiers[user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[user.tier_code].monthly_return_inr) }} per month for {{ tiers[user.tier_code].term_months }} months, split on the 10th and 25th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus and add $0.30 per day.
       Affiliate commissions are credited when an affiliate's deposit is verified, at this user's tier rates:
       {% for level in referral.by_level %}L{{ level.level }} {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
     </p>
@@ -100,7 +100,7 @@
           <tbody>{% for account in tier_accounts %}<tr>
             <td><code class="member-id-admin">{{ account.id|string|upper }}</code></td>
             <td>{{ account.source_deposit.reference }}</td>
-            <td>{{ tiers[account.plan_code].name }}</td>
+            <td>{{ account.plan_name }}</td>
             <td class="cell-amount">{{ account.principal_cents|money }}</td>
             <td class="cell-amount">{{ account.monthly_return_cents|money }} / {{ account.monthly_return_cents|money_inr }}</td>
             <td class="cell-date">{% if account.status == "active" %}{{ account.next_credit_on|date("%b %d, %Y") }}{% else %}Complete{% endif %}</td>

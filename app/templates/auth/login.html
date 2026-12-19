@@ -1,7 +1,7 @@
 {% extends "layouts/auth.html" %}
 {% from "components/ui.html" import icon, field %}
 
-{% block title %}Sign in · Sigma Investments{% endblock %}
+{% block title %}Sign in · Finpulse Capital{% endblock %}
 
 {% block auth_content %}
 <div class="auth-heading">
@@ -67,5 +67,5 @@
   </button>
 </form>
 
-<p class="auth-switch">New to Sigma? <a href="{{ url_for('auth.signup') }}">Create a private workspace</a></p>
+<p class="auth-switch">New to Finpulse Capital? <a href="{{ url_for('auth.signup') }}">Create a private workspace</a></p>
 {% endblock %}

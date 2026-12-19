@@ -2,7 +2,7 @@
 {% from "components/ui.html" import icon, empty_state %}
 {% from "components/ledger.html" import transaction_row with context %}
 
-{% block title %}Dashboard · Sigma Investments{% endblock %}
+{% block title %}Dashboard · Finpulse Capital{% endblock %}
 
 {% block app_content %}
 <div class="page-head">
@@ -307,10 +307,10 @@
       <span class="panel-eyebrow">25-month forecast</span>
       <h2 id="payout-forecast-title">Upcoming payout runs</h2>
     </div>
-    <span class="chip">{{ icon("clock", 13) }} 10th and 20th</span>
+    <span class="chip">{{ icon("clock", 13) }} 10th and 25th</span>
   </div>
   <p class="payout-forecast-note">
-    You are on {{ tiers[current_user.tier_code].name }}: {{ "${:,.2f}".format(tiers[current_user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[current_user.tier_code].monthly_return_inr) }} monthly for {{ tiers[current_user.tier_code].term_months }} months, split across the 10th and 20th. Verified deposits also receive a {{ tiers[current_user.tier_code].spot_bonus_bps / 100 }}% spot bonus and $0.30 daily growth.
+    You are on {{ tiers[current_user.tier_code].name }}: {{ "${:,.2f}".format(tiers[current_user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[current_user.tier_code].monthly_return_inr) }} monthly for {{ tiers[current_user.tier_code].term_months }} months, split across the 10th and 25th. Verified deposits also receive a {{ tiers[current_user.tier_code].spot_bonus_bps / 100 }}% spot bonus and $0.30 daily growth.
     The table estimates scheduled installments and daily credits. Affiliate commissions are
     credited when someone in your tree's deposit is verified; the current rates are {% for level in referral.by_level %}L{{ level.level }}
     {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
@@ -326,8 +326,7 @@
       <thead>
         <tr>
           <th>Month</th>
-          <th>10th estimate</th>
-          <th>20th estimate</th>
+          <th>Estimated payments</th>
           <th>Month total</th>
         </tr>
       </thead>
@@ -336,16 +335,9 @@
         <tr>
           <td class="cell-date">{{ row.month|date("%b %Y") }}</td>
           <td class="cell-amount">
-            {% if row.first_date %}
-            <strong class="amount positive">{{ row.first_total_cents|money }}</strong>
-            <small>{{ row.first_total_cents|money_inr }} · includes installment and daily growth</small>
-            {% else %}<span class="payout-passed">Passed</span>{% endif %}
-          </td>
-          <td class="cell-amount">
-            {% if row.second_date %}
-            <strong class="amount positive">{{ row.second_total_cents|money }}</strong>
-            <small>{{ row.second_total_cents|money_inr }} · includes installment and daily growth</small>
-            {% else %}<span class="payout-passed">Passed</span>{% endif %}
+            {% for due_on, amount in row.payments %}
+            <div>{{ due_on|date("%b %d") }} · <strong class="amount positive">{{ amount|money }}</strong> <small>{{ amount|money_inr }}</small></div>
+            {% else %}<span class="payout-passed">Passed</span>{% endfor %}
           </td>
           <td class="cell-amount"><strong class="amount">{{ row.month_total_cents|money }}</strong></td>
         </tr>

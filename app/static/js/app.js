@@ -1,4 +1,4 @@
-/* Sigma Investments — progressive enhancements for the server-rendered UI.
+/* Finpulse Capital — progressive enhancements for the server-rendered UI.
    Every control is optional: forms still work without this file. */
 
 (function () {

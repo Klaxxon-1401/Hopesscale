@@ -2,7 +2,7 @@
 {% from "components/ui.html" import icon, field, empty_state %}
 {% from "components/ledger.html" import transaction_row with context %}
 
-{% block title %}Wallet · Sigma Investments{% endblock %}
+{% block title %}Wallet · Finpulse Capital{% endblock %}
 
 {% block app_content %}
 {% set account_tier = tiers[current_user.tier_code] %}
@@ -59,7 +59,7 @@
         <span class="flow-line" aria-hidden="true"></span>
         <span class="flow-step"><i>03</i> Admin checks the transfer</span>
       </div>
-      <p class="panel-note">After verification, the deposit amount funds a new account and the {{ account_tier.spot_bonus_bps / 100 }}% spot bonus is added to your wallet. Each deposit also adds $0.30 per day. Account payouts go to your wallet on the 10th and 20th. Minimum per deposit: ${{ "{:,.0f}".format(account_tier.minimum_deposit_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(account_tier.minimum_deposit_inr) }}. No maximum.</p>
+      <p class="panel-note">After verification, the deposit amount funds a new account and the {{ account_tier.spot_bonus_bps / 100 }}% spot bonus is added to your wallet. Each deposit also adds $0.30 per day. Account payouts go to your wallet on the 10th and 25th.</p>
 
       <form class="auth-form deposit-form" method="post" action="{{ url_for('wallet.deposit') }}" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -68,15 +68,10 @@
             <label class="field-label" for="{{ deposit_form.amount.id }}">Amount (USD)</label>
             <div class="amount-input-wrap">
               <span>$</span>
-              {{ deposit_form.amount(class="field-input", placeholder="500.00", inputmode="decimal", data_amount_input="deposit") }}
+              {{ deposit_form.amount(class="field-input", readonly=true, inputmode="decimal", data_amount_input="deposit") }}
             </div>
             {% for error in deposit_form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
-            <p class="field-hint">Minimum deposit: $500.00. No maximum deposit.</p>
-            <div class="quick-amounts" aria-label="Quick deposit amounts">
-              <button type="button" data-amount="500" data-amount-target="deposit">$500</button>
-              <button type="button" data-amount="1000" data-amount-target="deposit">$1k</button>
-              <button type="button" data-amount="5000" data-amount-target="deposit">$5k</button>
-            </div>
+            <p class="field-hint">Exactly $1,000 (₹105,000) opens one account.</p>
           </div>
           {{ field(deposit_form.network, label="Network") }}
         </div>
@@ -138,7 +133,7 @@
             <label class="field-label" for="{{ withdrawal_form.amount.id }}">Amount to receive (USD)</label>
             <div class="amount-input-wrap">
               <span>$</span>
-              {{ withdrawal_form.amount(class="field-input", placeholder="500.00", inputmode="decimal", data_amount_input="withdraw") }}
+              {{ withdrawal_form.amount(class="field-input", readonly=true, inputmode="decimal", data_amount_input="withdraw") }}
             </div>
             {% for error in withdrawal_form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
             <p class="field-hint">A 1% fee is added to your request.</p>
@@ -240,8 +235,7 @@
         </div>
       </div>
       <dl class="limit-list">
-        <div><dt>Minimum deposit</dt><dd>$500.00</dd></div>
-        <div><dt>Maximum deposit</dt><dd>None</dd></div>
+        <div><dt>Deposit per account</dt><dd>$1,000</dd></div>
         <div><dt>Minimum withdrawal</dt><dd>{{ config.WITHDRAWAL_MIN_CENTS|money }}</dd></div>
         <div><dt>Maximum withdrawal</dt><dd>Available eligible earnings</dd></div>
       </dl>

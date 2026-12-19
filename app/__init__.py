@@ -1,4 +1,4 @@
-"""Application factory for Sigma Investments."""
+"""Application factory for Finpulse Capital."""
 
 from __future__ import annotations
 

@@ -11,7 +11,7 @@ from typing import Iterable
 from flask import current_app
 from sqlalchemy import func, select
 
-from ..constants import PLANS, TIERS, Plan
+from ..constants import ACCOUNT_DEPOSIT_ERROR, PLANS, TIERS, Plan
 from ..extensions import db
 from ..models import Investment, Transaction, User, Wallet
 from ..utils import add_months, utc_today, utcnow
@@ -37,22 +37,22 @@ class ScheduleItem:
     installment_number: int = 1
 
 
-def _next_tier_payout(on_or_after: date) -> date:
+def _next_tier_payout(on_or_after: date, days: tuple[int, int]) -> date:
     """Return the next tier payout date on or after the supplied date."""
     month_start = date(on_or_after.year, on_or_after.month, 1)
     for offset in range(3):
         month = add_months(month_start, offset)
-        for day in (10, 20):
+        for day in days:
             payout = month.replace(day=day)
             if payout >= on_or_after:
                 return payout
     raise RuntimeError("Could not determine the next tier payout date.")
 
 
-def _tier_maturity_date(start_on: date, term_months: int) -> date:
-    payout = _next_tier_payout(start_on)
+def _tier_maturity_date(start_on: date, term_months: int, days: tuple[int, int]) -> date:
+    payout = _next_tier_payout(start_on, days)
     for _ in range(term_months * 2 - 1):
-        payout = _next_tier_payout(payout + timedelta(days=1))
+        payout = _next_tier_payout(payout + timedelta(days=1), days)
     return payout
 
 
@@ -63,10 +63,10 @@ def investment_schedule(investment: Investment, *, include_paid: bool = False) -
     marked paid when its month index is below that cursor.
     """
     items: list[ScheduleItem] = []
-    if investment.plan_code in TIERS and investment.monthly_return_base_cents is not None:
+    if investment.monthly_return_base_cents is not None:
         monthly_cents = investment.monthly_return_cents
         installment_amounts = (monthly_cents // 2, monthly_cents - monthly_cents // 2)
-        due_on = _next_tier_payout(investment.start_on)
+        due_on = _next_tier_payout(investment.start_on, investment.payout_days)
         for index in range(investment.term_months * 2):
             paid = index < investment.installments_credited
             if include_paid or not paid:
@@ -80,7 +80,7 @@ def investment_schedule(investment: Investment, *, include_paid: bool = False) -
                         installment_number=index % 2 + 1,
                     )
                 )
-            due_on = _next_tier_payout(due_on + timedelta(days=1))
+            due_on = _next_tier_payout(due_on + timedelta(days=1), investment.payout_days)
         return items
 
     for index in range(investment.term_months):
@@ -170,17 +170,12 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
     """
     tier = TIERS.get(plan_code)
     plan = _plan_for_code(plan_code) if tier is None else None
-    minimum_cents = tier.minimum_deposit_usd_cents if tier else plan.min_cents
     plan_name = tier.name if tier else plan.name
     term_months = tier.term_months if tier else plan.term_months
-    if tier and amount_cents < minimum_cents:
-        raise ServiceError(
-            f"{plan_name} accounts start at ${minimum_cents / 100:,.0f} (₹{tier.minimum_deposit_inr:,.0f})."
-        )
-    if not tier and amount_cents < minimum_cents:
-        raise ServiceError(
-            f"{plan_name} requires at least ${minimum_cents / 100:,.0f}."
-        )
+    if tier and amount_cents != tier.entry_amount_usd_cents:
+        raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
+    if plan and amount_cents < plan.min_cents:
+        raise ServiceError(f"{plan_name} requires at least ${plan.min_cents / 100:,.0f}.")
     if amount_cents > 5_000_000_00:  # $5m prototype guard rail
         raise ServiceError("Amount exceeds the prototype position limit.")
 
@@ -209,13 +204,13 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
         status="active",
         start_on=today,
         matures_on=(
-            _tier_maturity_date(today, term_months)
+            _tier_maturity_date(today, term_months, tier.payout_days)
             if tier
             else add_months(today, term_months)
         ),
         # First payout is one month after opening; each settlement advances
         # this cursor without drifting if a job runs late.
-        next_credit_on=_next_tier_payout(today) if tier else add_months(today, 1),
+        next_credit_on=_next_tier_payout(today, tier.payout_days) if tier else add_months(today, 1),
     )
     db.session.add(investment)
     db.session.flush()
@@ -257,11 +252,8 @@ def create_account_from_verified_deposit(
     if tier is None:
         raise ServiceError("Choose a valid account tier before depositing.")
     amount_cents = deposit.amount_cents
-    if amount_cents < tier.minimum_deposit_usd_cents:
-        raise ServiceError(
-            f"A {tier.name} account needs at least ${tier.minimum_deposit_usd_cents / 100:,.0f} "
-            f"(₹{tier.minimum_deposit_inr:,.0f}) per deposit."
-        )
+    if amount_cents != tier.entry_amount_usd_cents:
+        raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
     if deposit.investment_id is not None:
         raise ServiceError("This deposit already has an account attached.")
 
@@ -285,8 +277,8 @@ def create_account_from_verified_deposit(
         notice_seen=False,
         status="active",
         start_on=today,
-        matures_on=_tier_maturity_date(today, tier.term_months),
-        next_credit_on=_next_tier_payout(today),
+        matures_on=_tier_maturity_date(today, tier.term_months, tier.payout_days),
+        next_credit_on=_next_tier_payout(today, tier.payout_days),
     )
     db.session.add(account)
     db.session.flush()
@@ -323,8 +315,7 @@ def _settle_one(investment: Investment) -> Transaction | None:
     if investment.status != "active":
         return None
     tier_schedule = (
-        investment.plan_code in TIERS
-        and investment.monthly_return_base_cents is not None
+        investment.monthly_return_base_cents is not None
     )
     total_payments = investment.term_months * (2 if tier_schedule else 1)
     payments_credited = (
@@ -388,7 +379,7 @@ def _settle_one(investment: Investment) -> Transaction | None:
             investment.term_months, investment.installments_credited // 2
         )
         investment.next_credit_on = _next_tier_payout(
-            investment.next_credit_on + timedelta(days=1)
+            investment.next_credit_on + timedelta(days=1), investment.payout_days
         )
     else:
         investment.months_credited += 1

@@ -20,6 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from ..constants import TIERS
 from .base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -96,6 +97,11 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source_deposit: Mapped["Transaction | None"] = relationship(
         foreign_keys=[source_deposit_id]
     )
+
+    @property
+    def payout_days(self) -> tuple[int, int]:
+        tier = TIERS.get(self.plan_code)
+        return tier.payout_days if tier else (10, 20)
 
     @property
     def monthly_return_cents(self) -> int:

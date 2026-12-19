@@ -10,7 +10,7 @@
     <div class="page-head-copy">
       <span class="eyebrow">{{ icon("shield", 16) }} Admin panel</span>
       <h1>Deposit and withdrawal requests</h1>
-      <p>Confirm deposits after they arrive. Each user gets the spot bonus for their selected tier, plus daily wallet growth. Withdrawals include a 1% service fee.</p>
+      <p>Confirm deposits after they arrive. Each user gets the 5% spot bonus, plus daily wallet growth. Withdrawals include a 1% service fee.</p>
     </div>
     <div class="page-actions">
       <a class="button button-secondary" href="{{ url_for('admin.users') }}">{{ icon("users", 16) }} All users</a>
@@ -79,7 +79,9 @@
         </thead>
         <tbody>
           {% for tx in pending_deposits %}
-          {% set bonus_bps = tiers[tx.user.tier_code].spot_bonus_bps %}
+          {% set plan = tiers[tx.user.tier_code] %}
+          {% set bonus_bps = plan.spot_bonus_bps %}
+          {% set valid_deposit = tx.amount_cents == plan.entry_amount_usd_cents %}
           <tr>
             <td><span class="reference">{{ tx.reference }}</span></td>
             <td>
@@ -91,7 +93,8 @@
             </td>
             <td>
               <span class="amount positive">${{ "{:,.2f}".format(tx.amount_cents / 100) }}</span>
-              <br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · then $0.30/day</small>
+              {% if valid_deposit %}<br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · then $0.30/day</small>
+              {% else %}<br><small>Requires a new request for exactly $1,000.</small>{% endif %}
             </td>
             <td><span class="network-badge">{{ tx.details.network|default("—")|title }}</span></td>
             <td>
@@ -112,7 +115,7 @@
               <div class="withdrawal-actions">
                 <form method="post" action="{{ url_for('admin.approve_deposit', transaction_id=tx.id, tenant_id=selected_tenant_id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button class="button button-primary button-sm" type="submit">{{ icon("check", 14) }} Verify + credit bonus</button>
+                  <button class="button button-primary button-sm" type="submit" {% if not valid_deposit %}disabled{% endif %}>{{ icon("check", 14) }} Verify + credit bonus</button>
                 </form>
                 <form method="post" action="{{ url_for('admin.reject_deposit', transaction_id=tx.id, tenant_id=selected_tenant_id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

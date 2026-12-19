@@ -68,7 +68,9 @@ PLAN_CHOICES = [(plan.code, plan.name) for plan in PLANS.values()]
 # day. Withdrawals are requested as net payout; the 1% fee is added to the hold.
 DAILY_GROWTH_CENTS_PER_DEPOSIT = 30
 WITHDRAWAL_FEE_BPS = 100
-PAYOUT_RUN_DAYS = (10, 20)
+ACCOUNT_DEPOSIT_CENTS = 100_000
+ACCOUNT_DEPOSIT_ERROR = "Each new account requires a deposit of exactly $1,000."
+PAYOUT_RUN_DAYS = (10, 25)
 
 
 # Referral commission schedule
@@ -76,7 +78,7 @@ PAYOUT_RUN_DAYS = (10, 20)
 # Level 1 = the investor's direct referrer; level 2 = that person's referrer,
 # and so on. Each entry is a percentage of the *investor's principal* expressed
 # in basis points. The tree stops after five levels.
-REFERRAL_RATES_BPS: tuple[int, ...] = (200, 100, 50, 25, 25)
+REFERRAL_RATES_BPS: tuple[int, ...] = (300, 100, 50, 25, 25)
 
 REFERRAL_LEVELS = tuple(
     {
@@ -88,9 +90,7 @@ REFERRAL_LEVELS = tuple(
 )
 
 
-# Account packages selected during registration. Monthly returns are quoted at
-# a $1,000 / ₹105,000 reference amount and scale with each account's deposit.
-# The minimum deposit is $500; USD/INR equivalents use the PDF's fixed rate.
+# Fixed conversion used by the illustrative plan.
 INR_PER_USD = 105
 
 
@@ -100,45 +100,27 @@ class AccountTier:
     name: str
     entry_amount_usd_cents: int
     entry_amount_inr: int
-    minimum_deposit_usd_cents: int
-    minimum_deposit_inr: int
     spot_bonus_bps: int
     monthly_return_inr: int
     monthly_return_usd_cents: int
     term_months: int
     referral_rates_bps: tuple[int, ...]
     description: str
-    payout_days: tuple[int, int] = (10, 20)
+    payout_days: tuple[int, int] = PAYOUT_RUN_DAYS
 
 
 TIERS: dict[str, AccountTier] = {
-    "tier1": AccountTier(
-        code="tier1",
-        name="Tier 1",
-        entry_amount_usd_cents=100_000,
+    "finpulse": AccountTier(
+        code="finpulse",
+        name="Finpulse Capital",
+        entry_amount_usd_cents=ACCOUNT_DEPOSIT_CENTS,
         entry_amount_inr=105_000,
-        minimum_deposit_usd_cents=50_000,
-        minimum_deposit_inr=52_500,
-        spot_bonus_bps=300,
-        monthly_return_inr=15_000,
-        monthly_return_usd_cents=14_286,
-        term_months=10,
-        referral_rates_bps=(200, 100, 50, 25, 25),
-        description="₹15,000 monthly for 10 months, split across the 10th and 20th.",
-    ),
-    "tier2": AccountTier(
-        code="tier2",
-        name="Tier 2",
-        entry_amount_usd_cents=100_000,
-        entry_amount_inr=105_000,
-        minimum_deposit_usd_cents=50_000,
-        minimum_deposit_inr=52_500,
         spot_bonus_bps=500,
-        monthly_return_inr=10_000,
-        monthly_return_usd_cents=9_524,
-        term_months=20,
-        referral_rates_bps=(225, 175, 125, 75, 25),
-        description="₹10,000 monthly for 20 months, split across the 10th and 20th.",
+        monthly_return_inr=13_000,
+        monthly_return_usd_cents=12_381,
+        term_months=15,
+        referral_rates_bps=REFERRAL_RATES_BPS,
+        description="₹6,500 on the 10th and 25th for 15 months per $1,000 invested.",
     ),
 }
 TIER_CHOICES = [(tier.code, tier.name) for tier in TIERS.values()]

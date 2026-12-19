@@ -27,7 +27,7 @@ from .models import (
 from .models.user import generate_referral_code
 from .services.auth import register_user
 from .services.errors import ServiceError
-from .services.investments import create_investment, credit_due_returns
+from .services.investments import credit_due_returns, investment_schedule
 from .services.wallet import (
     admin_confirm_withdrawal,
     demo_confirm_deposit,
@@ -71,18 +71,25 @@ DEMO_JOINED_MONTHS_AGO = {
     "elena@sigma.demo": 5,
 }
 
-DEMO_POSITIONS = {
-    "admin@sigma.demo": [],
-    "alex@sigma.demo": [
-        ("meridian", 1_000, 4, 1_500),
-    ],
-    "maya@sigma.demo": [("meridian", 1_000, 5, 1_500)],
-    "jonas@sigma.demo": [("foundation", 1_000, 2, 1_500)],
-    "priya@sigma.demo": [("meridian", 1_000, 3, 1_500)],
-    "leo@sigma.demo": [("summit", 5_000, 2, 6_000)],
-    "noor@sigma.demo": [("foundation", 1_000, 1, 1_500)],
-    "elena@sigma.demo": [("meridian", 1_000, 0, 1_500)],
+DEMO_ACCOUNT_AGES = {
+    "alex@sigma.demo": 4,
+    "maya@sigma.demo": 5,
+    "jonas@sigma.demo": 2,
+    "priya@sigma.demo": 3,
+    "leo@sigma.demo": 2,
+    "noor@sigma.demo": 1,
+    "elena@sigma.demo": 0,
 }
+
+
+def _fund_demo_account(user: User, index: int) -> Transaction:
+    deposit = request_deposit(
+        user=user,
+        amount_cents=100_000,
+        network="ethereum",
+        source_address=_demo_eth_address(index),
+    )
+    return demo_confirm_deposit(user=user, transaction_id=deposit.id)
 
 
 def _demo_eth_address(index: int) -> str:
@@ -121,46 +128,11 @@ def seed_demo() -> bool:
         if seed_role == "admin":
             result.user.role = "admin"
 
-        if not referred_by_email:
-            continue
+        if email in DEMO_ACCOUNT_AGES:
+            deposit = _fund_demo_account(result.user, index)
+            _backdate_transaction(deposit, months_ago=DEMO_ACCOUNT_AGES[email])
 
-        # Funding comes from a separate demo "treasury" deposit. These are
-        # pending intents first, then explicitly confirmed through the same
-        # service path a provider webhook would use.
-        for plan_code, amount_dollars, _months_ago, deposit_dollars in DEMO_POSITIONS[email]:
-            if deposit_dollars:
-                request = request_deposit(
-                    user=result.user,
-                    amount_cents=deposit_dollars * 100,
-                    network="ethereum",
-                    source_address=_demo_eth_address(index),
-                )
-                demo_confirm_deposit(user=result.user, transaction_id=request.id)
-                _backdate_transaction(request, months_ago=7)
-            create_investment(
-                user=result.user,
-                plan_code=plan_code,
-                amount_cents=amount_dollars * 100,
-            )
-
-    # Root workspace owner needs the same funding/purchase flow.
     alex = users["alex@sigma.demo"]
-    for plan_code, amount_dollars, _months_ago, deposit_dollars in DEMO_POSITIONS["alex@sigma.demo"]:
-        if deposit_dollars:
-            request = request_deposit(
-                user=alex,
-                amount_cents=deposit_dollars * 100,
-                network="ethereum",
-                source_address=_demo_eth_address(99),
-            )
-            demo_confirm_deposit(user=alex, transaction_id=request.id)
-            _backdate_transaction(request, months_ago=7)
-        create_investment(
-            user=alex,
-            plan_code=plan_code,
-            amount_cents=amount_dollars * 100,
-        )
-
     # Backdate registrations and referral edges first. A referrer must exist
     # before the invited member, and both must predate the member's positions.
     for email, months_ago in DEMO_JOINED_MONTHS_AGO.items():
@@ -183,7 +155,7 @@ def seed_demo() -> bool:
 
     # Backdate investment start dates so the schedule has a credible history,
     # then let the normal catch-up job post all due monthly returns.
-    for email, positions in DEMO_POSITIONS.items():
+    for email, months_ago in DEMO_ACCOUNT_AGES.items():
         user = users[email]
         investments = list(
             db.session.scalars(
@@ -192,11 +164,12 @@ def seed_demo() -> bool:
                 .order_by(Investment.created_at.asc())
             ).all()
         )
-        for investment, (_plan, _amount, months_ago, _deposit) in zip(investments, positions):
+        for investment in investments:
             start = add_months(utc_today(), -months_ago)
             investment.start_on = start
-            investment.matures_on = add_months(start, investment.term_months)
-            investment.next_credit_on = add_months(start, 1)
+            schedule = investment_schedule(investment)
+            investment.matures_on = schedule[-1].due_on
+            investment.next_credit_on = schedule[0].due_on
             investment.created_at = datetime.combine(
                 start, time(9, 30), tzinfo=timezone.utc
             )
@@ -230,7 +203,7 @@ def seed_demo() -> bool:
     # Seed two requests so the wallet approval workflow is visible immediately.
     pending_deposit = request_deposit(
         user=alex,
-        amount_cents=2_500_00,
+        amount_cents=100_000,
         network="ethereum",
         source_address=_demo_eth_address(120),
     )
@@ -239,7 +212,7 @@ def seed_demo() -> bool:
 
     reserve_sample_withdrawal(
         user=alex,
-        amount_cents=1_200_00,
+        amount_cents=100_00,
         network="ethereum",
         destination_address=_demo_eth_address(121),
     )
@@ -287,7 +260,7 @@ def _demo_operations_user(tenant: Tenant) -> User | None:
 def _create_demo_deposit(user: User, *, idempotency_key: str) -> Transaction:
     transaction = request_deposit(
         user=user,
-        amount_cents=2_500_00,
+        amount_cents=100_000,
         network="ethereum",
         source_address=_demo_eth_address(120),
         transaction_id=f"TX-DEMO-{idempotency_key.split(':')[-1].upper()}",
@@ -301,7 +274,7 @@ def _create_demo_deposit(user: User, *, idempotency_key: str) -> Transaction:
 def _create_demo_withdrawal(user: User, *, idempotency_key: str) -> Transaction:
     transaction = reserve_sample_withdrawal(
         user=user,
-        amount_cents=1_200_00,
+        amount_cents=100_00,
         network="ethereum",
         destination_address=_demo_eth_address(121),
     )
@@ -317,7 +290,7 @@ def _ensure_demo_paid_withdrawals() -> list[str]:
     payout_dates = []
     for month_offset in range(3):
         month = add_months(today.replace(day=1), -month_offset)
-        for day in (1, 16):
+        for day in (10, 25):
             payout_date = month.replace(day=day)
             if payout_date < today:
                 payout_dates.append(payout_date)
@@ -590,21 +563,8 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
     # level rates can be checked in the normal referral and ledger screens.
     for index, email in enumerate(newly_created, start=200):
         user = users[email]
-        positions = DEMO_POSITIONS.get(email, [])
-        for plan_code, amount_dollars, _months_ago, deposit_dollars in positions:
-            if deposit_dollars:
-                request = request_deposit(
-                    user=user,
-                    amount_cents=deposit_dollars * 100,
-                    network="ethereum",
-                    source_address=_demo_eth_address(index),
-                )
-                demo_confirm_deposit(user=user, transaction_id=request.id)
-            create_investment(
-                user=user,
-                plan_code=plan_code,
-                amount_cents=amount_dollars * 100,
-            )
+        if email in DEMO_ACCOUNT_AGES:
+            _fund_demo_account(user, index)
 
     return {"created": created, "repaired": repaired}
 

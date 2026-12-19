@@ -1,7 +1,7 @@
 {% extends "layouts/auth.html" %}
 {% from "components/ui.html" import icon, field %}
 
-{% block title %}Create your workspace · Sigma Investments{% endblock %}
+{% block title %}Create your workspace · Finpulse Capital{% endblock %}
 
 {% block auth_content %}
 <div class="auth-heading auth-heading-compact">
@@ -55,24 +55,21 @@
     </div>
 
     <fieldset class="account-tier-field">
-      <legend class="field-label">Choose an account tier</legend>
+      <legend class="field-label">Your account plan</legend>
       <div class="account-tier-grid">
         {% for code, tier in tiers.items() %}
-        <label class="account-tier-card">
-          <input type="radio" name="{{ form.tier_code.name }}" value="{{ code }}"
-            {% if form.tier_code.data == code or (not form.tier_code.data and loop.first) %}checked{% endif %}>
+        <div class="account-tier-card">
+          <input type="hidden" name="{{ form.tier_code.name }}" value="{{ code }}">
           <span class="account-tier-card-body">
             <span class="account-tier-title"><strong>{{ tier.name }}</strong><span>{{ tier.spot_bonus_bps / 100 }}% spot</span></span>
-            <span class="account-tier-price">Reference: ${{ "{:,.0f}".format(tier.entry_amount_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.entry_amount_inr) }}</span>
-            <span class="account-tier-return">${{ "{:,.2f}".format(tier.monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.monthly_return_inr) }} monthly per reference amount</span>
-            <span class="account-tier-detail">Two installments on the 10th and 20th · {{ tier.term_months }} months</span>
-            <span class="account-tier-detail">Minimum deposit: ${{ "{:,.0f}".format(tier.minimum_deposit_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.minimum_deposit_inr) }} · no maximum</span>
-            <span class="account-tier-detail">Returns scale with each deposit amount.</span>
+            <span class="account-tier-price">Deposit per account: ${{ "{:,.0f}".format(tier.entry_amount_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.entry_amount_inr) }}</span>
+            <span class="account-tier-return">${{ "{:,.2f}".format(tier.monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tier.monthly_return_inr) }} monthly</span>
+            <span class="account-tier-detail">₹6,500 per installment on the 10th and 25th · {{ tier.term_months }} months</span>
             <span class="account-tier-detail">Levels:
               {% for rate in tier.referral_rates_bps %}{{ "%.2f"|format(rate / 100) }}%{% if not loop.last %} · {% endif %}{% endfor %}
             </span>
           </span>
-        </label>
+        </div>
         {% endfor %}
       </div>
       {% for error in form.tier_code.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}

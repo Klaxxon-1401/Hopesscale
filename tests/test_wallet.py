@@ -24,7 +24,7 @@ def test_deposit_is_pending_until_confirmed(app):
     user = make_user(email="deposit@example.com", workspace_name="Deposit House")
     request = request_deposit(
         user=user,
-        amount_cents=250_000,
+        amount_cents=100_000,
         network="ethereum",
         source_address="0x" + "ab" * 20,
         tx_hash="0x" + "cd" * 32,
@@ -35,7 +35,7 @@ def test_deposit_is_pending_until_confirmed(app):
     confirmed = demo_confirm_deposit(user=user, transaction_id=request.id)
     assert confirmed.status == "completed"
     assert confirmed.settled_at is not None
-    assert wallet_totals(user)["available_cents"] == 250_000
+    assert wallet_totals(user)["available_cents"] == 5_000
 
     with pytest.raises(ServiceError):
         demo_confirm_deposit(user=user, transaction_id=request.id)
@@ -54,7 +54,7 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
     tx_hash = "0x" + "ef" * 32
     request_deposit(
         user=user,
-        amount_cents=5_000,
+        amount_cents=100_000,
         network="ethereum",
         source_address="0x" + "ab" * 20,
         tx_hash=tx_hash,
@@ -62,7 +62,7 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
     with pytest.raises(ServiceError):
         request_deposit(
             user=user,
-            amount_cents=5_000,
+            amount_cents=100_000,
             network="ethereum",
             source_address="0x" + "ab" * 20,
             tx_hash=tx_hash,

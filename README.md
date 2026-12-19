@@ -1,4 +1,4 @@
-# Sigma Investments
+# Finpulse Capital
 
 A full-stack **educational fintech prototype**: a dark, editorial investment
 workspace with wallet funding, simulated monthly returns, and a five-level
@@ -19,7 +19,7 @@ real money.
 - Multi-tenant data isolation by workspace.
 - Wallet deposit and withdrawal workflows with pending, completed, rejected,
   and refund states.
-- Two signup tiers with 3% / 5% deposit spot bonuses, twice-monthly returns,
+- One plan with a 5% deposit spot bonus, twice-monthly returns,
   and tier-specific five-level referral commissions paid when deposits are
   verified. INR figures display with
   USD equivalents using the plan sheet's ₹105/$ reference.
@@ -28,7 +28,7 @@ real money.
   amount and payout schedule. Affiliate credits from that deposit go to the
   referrer's wallet.
 - Verified deposits also accrue $0.30 per deposit per day. Withdrawals include
-  a 1% service fee; tier installments are scheduled on the 10th and 20th.
+  a 1% service fee; tier installments are scheduled on the 10th and 25th.
 - A scheduler entry point that settles due installments idempotently.
 - Immutable transaction ledger, referral commission audit table, and activity
   filters with pagination.
@@ -69,24 +69,15 @@ This chain lets Alex and Maya each see five referral levels. Run
 and their activity while preserving the administrator account. The demo password comes from `DEMO_PASSWORD` and can be
 overridden before seeding.
 
-### Signup tiers
+### Finpulse Capital plan
 
-| Tier | Entry amount | Spot bonus | Monthly return | Term | Referral levels |
-| --- | --- | --- | --- | --- | --- |
-| Tier 1 | $1,000 / ₹105,000 | 3% | ₹15,000 (about $142.86), split on the 10th and 20th | 10 months | 2% / 1% / 0.5% / 0.25% / 0.25% |
-| Tier 2 | $1,000 / ₹105,000 | 5% | ₹10,000 (about $95.24), split on the 10th and 20th | 20 months | 2.25% / 1.75% / 1.25% / 0.75% / 0.25% |
+At the $1,000 / ₹105,000 reference amount, a verified deposit earns a $50 spot
+bonus. The account pays ₹6,500 on the 10th and 25th for 15 months (₹13,000
+monthly). The ledger uses the fixed ₹105 per dollar conversion and splits the
+rounded monthly USD amount across the two installments. Previously funded
+accounts keep their recorded amounts, term and schedule.
 
-USD equivalents use the plan sheet's fixed ₹105 per $1 reference. Accounts that
-existed before tiers were added are assigned Tier 1 by the database upgrade;
-admins can change a user's tier from their edit page for future deposits.
-
-The minimum for every new deposit is $500 / ₹52,500, with no configured
-maximum. The tier returns above are shown for a $1,000 / ₹105,000 reference
-amount and scale with the deposit. After an admin verifies receipt, the deposit amount is moved into a new account;
-the spot bonus and later daily credits remain in the user's wallet. Larger
-deposits open one larger account, with its monthly payout scaled from the
-$1,000 tier terms. Each verified deposit also creates a separate set of
-five-level affiliate credits. The account UUID links the deposit, schedule,
+Each deposit must be exactly $1,000 (₹105,000). Verification opens one account, credits the spot bonus to the wallet and triggers five-level affiliate credits. The account UUID links the deposit, schedule,
 admin record and user notification. An account opening modal appears on the
 user's next page load and is polled while they are signed in.
 
@@ -257,7 +248,7 @@ This avoids floating-point drift in ledgers and commission splits.
 
 ### Legacy position plans
 
-New accounts use the Tier 1 or Tier 2 package selected at signup. The older
+New accounts use the Finpulse Capital plan. The older
 plan snapshots remain readable for positions created before the tier update.
 
 | Plan | Minimum | Term | Monthly rate | Annualised display |
@@ -306,15 +297,13 @@ commission_cents = basis_points(verified_deposit_cents, level_rate_bps)
 
 | Level | Relationship | Rate | $10,000 position |
 | --- | --- | --- | --- |
-| 1 | Direct referrer | 2% | $200.00 |
+| 1 | Direct referrer | 3% | $300.00 |
 | 2 | Their referrer | 1% | $100.00 |
 | 3 | Third degree | 0.5% | $50.00 |
 | 4 | Fourth degree | 0.25% | $25.00 |
 | 5 | Fifth degree | 0.25% | $25.00 |
-| | **Total** | **4.00%** | **$400.00** |
+| | **Total** | **5.00%** | **$500.00** |
 
-The table shows Tier 1 rates. Tier 2 rates are 2.25% / 1.75% / 1.25% /
-0.75% / 0.25%; each recipient's selected tier sets their commission rate.
 For new tier accounts, commissions are based on the referred user's verified
 deposit amount and credited when an admin confirms receipt. Older position
 plans retain their original position-opening commission behavior.

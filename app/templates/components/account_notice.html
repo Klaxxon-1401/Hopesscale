@@ -1,9 +1,9 @@
 <div class="account-created-overlay">
   <section class="account-created-dialog" role="dialog" aria-modal="true" aria-labelledby="account-created-title" aria-describedby="account-created-copy" tabindex="-1">
-    <div class="account-created-mark" aria-hidden="true">Σ</div>
+    <div class="account-created-mark" aria-hidden="true">F</div>
     <span class="eyebrow"><span class="eyebrow-line"></span> Account opened</span>
     <h2 id="account-created-title">Your new account is ready.</h2>
-    <p id="account-created-copy">Your verified deposit has been placed into a new {{ tiers[account_notice.plan_code].name }} account. Its scheduled returns will be added to your wallet on the 10th and 20th.</p>
+    <p id="account-created-copy">Your verified deposit has been placed into a new {{ account_notice.plan_name }} account. Its scheduled returns will be added to your wallet on the 10th and {{ account_notice.payout_days[1] }}th.</p>
     <div class="account-created-details">
       <div><span>Account ID</span><strong>{{ account_notice.id|string|upper }}</strong></div>
       <div><span>Account amount</span><strong>{{ account_notice.principal_cents|money }} <small>{{ account_notice.principal_cents|money_inr }}</small></strong></div>

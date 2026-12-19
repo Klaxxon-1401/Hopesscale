@@ -12,6 +12,8 @@ from sqlalchemy import select
 from ..extensions import db
 from ..models import Investment, Transaction, User, Wallet, utcnow
 from ..constants import (
+    ACCOUNT_DEPOSIT_CENTS,
+    ACCOUNT_DEPOSIT_ERROR,
     DAILY_GROWTH_CENTS_PER_DEPOSIT,
     TIERS,
     WITHDRAWAL_FEE_BPS,
@@ -33,15 +35,12 @@ from .investments import create_account_from_verified_deposit
 
 def _validate_amount(amount_cents: int, *, kind: str) -> None:
     if kind == "deposit":
-        minimum = current_app.config["DEPOSIT_MIN_CENTS"]
-        maximum = None
-    else:
-        minimum = current_app.config["WITHDRAWAL_MIN_CENTS"]
-        maximum = None
+        if amount_cents != ACCOUNT_DEPOSIT_CENTS:
+            raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
+        return
+    minimum = current_app.config["WITHDRAWAL_MIN_CENTS"]
     if amount_cents < minimum:
         raise ServiceError(f"Minimum amount is ${minimum / 100:,.2f}.")
-    if maximum is not None and amount_cents > maximum:
-        raise ServiceError(f"Maximum amount is ${maximum / 100:,.2f}.")
 
 
 def _user_wallet(user: User) -> Wallet:
@@ -49,8 +48,7 @@ def _user_wallet(user: User) -> Wallet:
 
 
 def _spot_bonus_bps(user: User) -> int:
-    tier = TIERS.get(user.tier_code)
-    return tier.spot_bonus_bps if tier else 300
+    return TIERS[user.tier_code].spot_bonus_bps
 
 
 def request_deposit(
@@ -68,12 +66,6 @@ def request_deposit(
     before confirming the request. Browser input cannot mint spendable funds.
     """
     _validate_amount(amount_cents, kind="deposit")
-    tier = TIERS.get(user.tier_code)
-    if tier and amount_cents < tier.minimum_deposit_usd_cents:
-        raise ServiceError(
-            f"Each deposit opens a new {tier.name} account. Minimum is "
-            f"${tier.minimum_deposit_usd_cents / 100:,.0f} (₹{tier.minimum_deposit_inr:,.0f})."
-        )
     network = validate_network(network)
     source_address = validate_source_address(source_address, network)
     tx_hash = validate_tx_hash(tx_hash)
@@ -141,8 +133,7 @@ def demo_confirm_deposit(*, user: User, transaction_id: uuid.UUID) -> Transactio
         raise ServiceError("Deposit request not found.", code="not_found")
     if request.status != "pending":
         raise ServiceError("That deposit has already been processed.")
-    if request.amount_cents <= 0:
-        raise ServiceError("Invalid deposit amount.")
+    _validate_amount(request.amount_cents, kind="deposit")
 
     wallet = _user_wallet(user)
     # The provider, not the account owner, is the authority for this state
@@ -197,8 +188,7 @@ def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Tra
         raise ServiceError("Deposit request not found.", code="not_found")
     if request.status != "pending":
         raise ServiceError("That deposit has already been processed.")
-    if request.amount_cents <= 0:
-        raise ServiceError("Invalid deposit amount.")
+    _validate_amount(request.amount_cents, kind="deposit")
 
     wallet = _user_wallet(request.user)
     wallet.available_balance_cents += request.amount_cents

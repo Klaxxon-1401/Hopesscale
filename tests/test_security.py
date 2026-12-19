@@ -116,7 +116,7 @@ def test_basis_points_half_up():
 
 
 def test_referral_schedule_is_five_levels():
-    assert REFERRAL_RATES_BPS == (225, 125, 75, 50, 25)
+    assert REFERRAL_RATES_BPS == (300, 100, 50, 25, 25)
     assert sum(REFERRAL_RATES_BPS) == 500
 
 

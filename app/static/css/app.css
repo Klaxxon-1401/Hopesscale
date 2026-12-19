@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Sigma Investments — part 1: tokens, base, public site
+   Finpulse Capital — part 1: tokens, base, public site
    Black background, bright yellow signal, warm off-white type.
    ========================================================================== */
 
@@ -2754,7 +2754,7 @@ code {
 .auth-signup-page .auth-aside { display: none; }
 @media (max-width: 800px) {
   .signup-columns { grid-template-columns: 1fr; }
-  .signup-columns .account-tier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .signup-columns .account-tier-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 540px) {
   .signup-columns .account-tier-grid { grid-template-columns: 1fr; }
@@ -8017,7 +8017,7 @@ a.pagination-link:hover {
 .account-tier-field { min-width: 0; margin: 0; padding: 0; border: 0; }
 .account-tier-field > legend { margin-bottom: 10px; }
 .account-tier-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.account-tier-card { position: relative; display: block; cursor: pointer; }
+.account-tier-card { position: relative; display: block; }
 .account-tier-card > input { position: absolute; opacity: 0; pointer-events: none; }
 .account-tier-card-body { display: grid; gap: 8px; height: 100%; padding: 15px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
 .account-tier-card:hover .account-tier-card-body { border-color: rgba(255, 214, 0, .45); }

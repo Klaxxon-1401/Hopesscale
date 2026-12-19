@@ -88,7 +88,7 @@ def register_user(
     password: str,
     workspace_name: str,
     referral_code: str,
-    tier_code: str = "tier1",
+    tier_code: str = "finpulse",
     user_agent: str | None = None,
 ) -> RegistrationResult:
     """Create a user, an isolated workspace or invited membership, and a wallet.

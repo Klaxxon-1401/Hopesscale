@@ -110,8 +110,7 @@ def approve_deposit(transaction_id: uuid.UUID):
     except ServiceError as exc:
         flash(exc.message, "error")
     else:
-        tier = TIERS.get(transaction.user.tier_code)
-        bonus_bps = tier.spot_bonus_bps if tier else 300
+        bonus_bps = TIERS[transaction.user.tier_code].spot_bonus_bps
         bonus_cents = basis_points(transaction.amount_cents, bonus_bps)
         flash(
             f"Deposit {transaction.reference} approved. Account {str(transaction.investment_id).upper()} opened for {transaction.user.full_name}; a ${bonus_cents / 100:,.2f} spot bonus was added to their wallet.",
@@ -329,20 +328,16 @@ def edit_user(user_id: uuid.UUID):
     ).all())
     upcoming_payments = []
     for row in payout_forecast:
-        for label, date_key, total_key in (
-            ("10th", "first_date", "first_total_cents"),
-            ("20th", "second_date", "second_total_cents"),
-        ):
-            if row[date_key] is not None:
-                upcoming_payments.append(
-                    {
-                        "date": row[date_key],
-                        "run": label,
-                        "total_cents": row[total_key],
-                        "daily_credit_cents": row["daily_credit_cents"],
-                        "deposit_count": row["deposit_count"],
-                    }
-                )
+        for payment_date, amount in row["payments"]:
+            upcoming_payments.append(
+                {
+                    "date": payment_date,
+                    "run": payment_date.strftime("%b %d"),
+                    "total_cents": amount,
+                    "daily_credit_cents": row["daily_credit_cents"],
+                    "deposit_count": row["deposit_count"],
+                }
+            )
 
     return render_template(
         "admin/user_edit.html",

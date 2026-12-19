@@ -41,8 +41,8 @@ load_dotenv(BASE_DIR / ".env")
 class Config:
     # ---------------------------------------------------------------- core
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-secret-key")
-    APP_NAME = "Sigma Investments"
-    SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "desk@sigma.example")
+    APP_NAME = "Finpulse Capital"
+    SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "desk@finpulse.example")
     ENV_NAME = os.getenv("APP_ENV", "development").lower()
     DEBUG = False
     TESTING = False
@@ -83,7 +83,6 @@ class Config:
     # Destructive simulation endpoints are available only while this is true.
     DEMO_MODE = _env_bool("DEMO_MODE", True)
     DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "SigmaDemo!2026")
-    DEPOSIT_MIN_CENTS = 50_000         # $500.00; each verified deposit opens an account
     WITHDRAWAL_MIN_CENTS = 2_500       # $25.00
 
     # Simulated treasury addresses. A real implementation would receive these

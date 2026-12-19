@@ -53,11 +53,11 @@ def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
     projection: list[dict] = []
     for offset in range(months):
         period = add_months(first_month, offset)
-        payment_dates = [period.replace(day=day) for day in PAYOUT_RUN_DAYS]
-        payout_values: list[tuple[date | None, int]] = []
-        for payment_date in payment_dates:
+        payment_dates = {period.replace(day=day) for day in PAYOUT_RUN_DAYS}
+        payment_dates.update(day for day in returns_by_date if day.replace(day=1) == period)
+        payout_values: list[tuple[date, int]] = []
+        for payment_date in sorted(payment_dates):
             if payment_date < today:
-                payout_values.append((None, 0))
                 continue
             days = (payment_date - last_projected_day).days
             payout_values.append(
@@ -68,16 +68,11 @@ def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
             )
             last_projected_day = payment_date
 
-        first_date, first_amount = payout_values[0]
-        second_date, second_amount = payout_values[1]
         projection.append(
             {
                 "month": period,
-                "first_date": first_date,
-                "second_date": second_date,
-                "first_total_cents": first_amount,
-                "second_total_cents": second_amount,
-                "month_total_cents": first_amount + second_amount,
+                "payments": payout_values,
+                "month_total_cents": sum(amount for _, amount in payout_values),
                 "deposit_count": deposit_count,
                 "daily_credit_cents": daily_credit_cents,
             }

@@ -14,7 +14,7 @@ def test_public_pages_render(client):
     for path in ("/", "/login", "/signup"):
         response = client.get(path)
         assert response.status_code == 200
-        assert b"Sigma" in response.data
+        assert b"Finpulse Capital" in response.data
 
 
 def test_health_probe(client):

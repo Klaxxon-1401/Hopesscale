@@ -142,8 +142,11 @@ def ensure_tier_columns() -> None:
             user_columns = {column["name"] for column in inspect(connection).get_columns("users")}
             if "tier_code" not in user_columns:
                 connection.exec_driver_sql(
-                    "ALTER TABLE users ADD COLUMN tier_code VARCHAR(16) NOT NULL DEFAULT 'tier1'"
+                    "ALTER TABLE users ADD COLUMN tier_code VARCHAR(16) NOT NULL DEFAULT 'finpulse'"
                 )
+            connection.exec_driver_sql(
+                "UPDATE users SET tier_code = 'finpulse' WHERE tier_code IN ('tier1', 'tier2')"
+            )
         if "investments" in tables:
             investment_columns = {
                 column["name"] for column in inspect(connection).get_columns("investments")
