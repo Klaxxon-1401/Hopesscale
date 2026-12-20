@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components/ui.html" import icon, logo %}
+{% from "components/ui.html" import icon, logo, theme_toggle %}
 
 {% block body_class %}auth-page{% if active_page == 'signup' %} auth-signup-page{% endif %}{% endblock %}
 
@@ -8,6 +8,7 @@
   <main class="auth-primary" id="main-content">
     <header class="auth-header">
       {{ logo() }}
+      {{ theme_toggle() }}
       <a class="auth-back" href="{{ url_for('public.landing') }}">{{ icon("arrow-left", 15) }} Back to site</a>
     </header>
     <div class="auth-form-wrap">

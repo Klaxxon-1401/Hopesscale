@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components/ui.html" import icon, logo %}
+{% from "components/ui.html" import icon, logo, theme_toggle %}
 
 {% block body_class %}public-page{% endblock %}
 
@@ -8,6 +8,7 @@
   <div class="shell header-inner">
     {{ logo() }}
     <div class="header-actions">
+      {{ theme_toggle() }}
       {% if current_user %}
         <a class="button button-small button-primary" href="{{ url_for('dashboard.index') }}">Open dashboard {{ icon("arrow-up-right", 15) }}</a>
       {% else %}

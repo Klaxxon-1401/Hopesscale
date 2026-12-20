@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components/ui.html" import icon, logo %}
+{% from "components/ui.html" import icon, logo, theme_toggle %}
 
 {% block body_class %}app-page{% endblock %}
 
@@ -76,6 +76,7 @@
         <span class="topbar-breadcrumb">{% if current_user.role == 'admin' %}Admin{% else %}Hopesscale{% endif %} <span>/</span> {{ active_page|replace('_', ' ')|capitalize if active_page else 'Account' }}</span>
       </div>
       <div class="topbar-right">
+        {{ theme_toggle() }}
         {% if current_user.role != 'admin' %}
         <a class="topbar-action" href="{{ url_for('wallet.index') }}">{{ icon("plus", 15) }} Add funds</a>
         {% endif %}
