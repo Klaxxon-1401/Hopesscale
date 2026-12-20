@@ -1,6 +1,6 @@
 # Architecture notes
 
-Finpulse Capital is a server-rendered Flask application. The browser receives
+Hopesscale is a server-rendered Flask application. The browser receives
 HTML, one local stylesheet, one progressive-enhancement script, and local font
 files. There is no SPA build step and no third-party runtime dependency.
 

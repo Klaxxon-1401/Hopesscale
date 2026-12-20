@@ -71,10 +71,13 @@
             </td>
             <td>
               <span class="amount positive">${{ "{:,.2f}".format(tx.amount_cents / 100) }}</span>
-              {% if valid_deposit %}<br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · then $0.30/day</small>
+              {% if valid_deposit %}<br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · then {{ daily_rate_cents|money }}/day</small>
               {% else %}<br><small>Requires a new request for exactly $1,000.</small>{% endif %}
             </td>
-            <td><span class="network-badge">{{ tx.details.network|default("—")|title }}</span></td>
+            <td>
+              <span class="network-badge">{{ networks.get(tx.details.network, tx.details.network|default("—")|title) }}</span>
+              {% if tx.details.get("platform_address") %}<small class="admin-receiving-address">Receiving address <code>{{ tx.details.platform_address }}</code></small>{% endif %}
+            </td>
             <td>
               <code style="font-size: var(--text-xs); color: var(--muted);">{{ tx.details.source_address|default("—") }}</code>
               {% if tx.details.get("user_transaction_id") %}
@@ -129,7 +132,7 @@
             <th>User</th>
             <th>Net to send</th>
             <th>Fee</th>
-            <th>Reserved demo funds</th>
+            <th>Reserved funds</th>
             <th>Network</th>
             <th>Destination</th>
             <th>Created</th>
@@ -152,7 +155,7 @@
               <br><small>Affiliate commissions · {{ tx.details.affiliate_debit_cents|money }}</small>
               {% endif %}
             </td>
-            <td><span class="network-badge">{{ tx.details.network|default("—")|title }}</span></td>
+            <td><span class="network-badge">{{ networks.get(tx.details.network, tx.details.network|default("—")|title) }}</span></td>
             <td>
               <code style="font-size: var(--text-xs); color: var(--muted);">{{ tx.details.destination_address|default("—") }}</code>
             </td>
@@ -165,11 +168,11 @@
                     type="text"
                     name="external_transaction_id"
                     class="external-tx-input"
-                    placeholder="Demo payout reference"
+                    placeholder="Payout transaction reference"
                     required
                     aria-label="External transaction ID"
                   >
-                  <button class="button button-primary button-sm" type="submit">{{ icon("check", 14) }} Approve demo payout</button>
+                  <button class="button button-primary button-sm" type="submit">{{ icon("check", 14) }} Confirm payout</button>
                 </form>
                 <form method="post" action="{{ url_for('admin.reject_withdrawal', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

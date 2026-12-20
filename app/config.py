@@ -41,8 +41,8 @@ load_dotenv(BASE_DIR / ".env")
 class Config:
     # ---------------------------------------------------------------- core
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-secret-key")
-    APP_NAME = "Finpulse Capital"
-    SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "desk@finpulse.example")
+    APP_NAME = "Hopesscale"
+    SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "desk@hopesscale.example")
     ENV_NAME = os.getenv("APP_ENV", "development").lower()
     DEBUG = False
     TESTING = False
@@ -85,21 +85,10 @@ class Config:
     DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "SigmaDemo!2026")
     WITHDRAWAL_MIN_CENTS = 2_500       # $25.00
 
-    # Simulated treasury addresses. A real implementation would receive these
-    # from a custody / payment provider and never from application config.
+    # Public receiving addresses supplied by the operator for each network.
     DEPOSIT_ADDRESSES = {
-        "ethereum": os.getenv(
-            "DEPOSIT_ADDRESS_ETHEREUM",
-            "0x71C9A0d5D6c4FfB2B5e7aE4f2D8e3C7b9A1d6F20",
-        ),
-        "bitcoin": os.getenv(
-            "DEPOSIT_ADDRESS_BITCOIN",
-            "bc1qsigma0demo0address0only0000000000000000",
-        ),
-        "solana": os.getenv(
-            "DEPOSIT_ADDRESS_SOLANA",
-            "SigmaDemo1111111111111111111111111111111111",
-        ),
+        "bsc": os.getenv("DEPOSIT_ADDRESS_BSC", "").strip(),
+        "tron": os.getenv("DEPOSIT_ADDRESS_TRON", "").strip(),
     }
 
     # Page size for ledger views.

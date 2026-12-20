@@ -4,11 +4,6 @@
 {% block body_class %}public-page{% endblock %}
 
 {% block body %}
-<div class="prototype-bar">
-  <span class="prototype-dot" aria-hidden="true"></span>
-  <span>Demo site — balances and returns are examples. No real trades or payments.</span>
-</div>
-
 <header class="site-header" data-header>
   <div class="shell header-inner">
     {{ logo() }}
@@ -45,8 +40,7 @@
   <div class="shell footer-grid">
     <div class="footer-brand">
       {{ logo() }}
-      <p>A simple way to track positions, balances and invites.</p>
-      <span class="status-pill"><span class="status-dot"></span> Demo site</span>
+      <p>Follow your investments and account growth.</p>
     </div>
     <div class="footer-col">
       <h2>Your account</h2>
@@ -67,13 +61,12 @@
       {% endif %}
     </div>
     <div class="footer-col footer-note">
-      <h2>About this demo</h2>
-      <p>Balances, rates and credits are examples. No real trades or payments happen here.</p>
+      <h2>Account information</h2>
+      <p>Projections are estimates. Transfers are handled outside Hopesscale.</p>
     </div>
   </div>
   <div class="shell footer-base">
-    <span>© {{ current_year }} Finpulse Capital — demo site</span>
-    <span>No real trades or payments</span>
+    <span>© {{ current_year }} Hopesscale</span>
   </div>
 </footer>
 {% endblock %}

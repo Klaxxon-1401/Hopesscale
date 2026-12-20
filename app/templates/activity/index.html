@@ -2,14 +2,14 @@
 {% from "components/ui.html" import icon, empty_state %}
 {% from "components/ledger.html" import transaction_row with context %}
 
-{% block title %}Activity · Finpulse Capital{% endblock %}
+{% block title %}Activity · Hopesscale{% endblock %}
 
 {% block app_content %}
 <div class="page-head">
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Activity / {{ pagination.total }} items</span>
     <h1>Your account<br><em>history.</em></h1>
-    <p>See deposits, withdrawals, positions and demo credits. Pending items are still waiting for review.</p>
+    <p>See deposits, withdrawals, positions and wallet credits. Pending items are still waiting for review.</p>
   </div>
   <div class="page-actions">
     <a class="button button-secondary" href="{{ url_for('wallet.index') }}">{{ icon("wallet", 16) }} Wallet</a>
@@ -98,7 +98,7 @@
   {% else %}
     {{ empty_state(
       "No entries match this filter",
-      "Try a different filter, or make a demo deposit request to get started.",
+      "Try a different filter, or create a deposit request to get started.",
       "View wallet", url_for('wallet.index'), "activity"
     ) }}
   {% endif %}

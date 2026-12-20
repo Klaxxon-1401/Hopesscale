@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, redirect, render_template, url_for
 from sqlalchemy import select
 
 from ..constants import WITHDRAWAL_REQUEST_DAYS
@@ -12,6 +12,7 @@ from ..forms import DepositForm, WithdrawalForm
 from ..models import Transaction, User
 from ..security import login_required
 from ..services.errors import ServiceError
+from ..services.payments import available_deposit_addresses
 from ..services.wallet import (
     request_deposit,
     request_withdrawal,
@@ -43,6 +44,9 @@ def _wallet_context(
             max(0, min(account["available"], totals["available_cents"]))
             if account["daily"] >= account["required"] else 0
         )
+    addresses = available_deposit_addresses()
+    if deposit_form is None:
+        deposit_form = DepositForm(network=next(iter(addresses), "bsc"))
     return {
         "totals": totals,
         "withdrawal_accounts": accounts.values(),
@@ -50,9 +54,9 @@ def _wallet_context(
         "affiliate_available": max(0, min(affiliate, totals["available_cents"])),
         "withdrawal_open": today.day in WITHDRAWAL_REQUEST_DAYS,
         "next_withdrawal_window": next_window,
-        "deposit_form": deposit_form or DepositForm(),
+        "deposit_form": deposit_form,
         "withdrawal_form": withdrawal_form or WithdrawalForm(),
-        "deposit_addresses": current_app.config["DEPOSIT_ADDRESSES"],
+        "deposit_addresses": addresses,
         "pending_deposits": pending_deposits,
         "pending_withdrawals": pending_withdrawals,
         "recent_transactions": recent,
@@ -132,11 +136,11 @@ def withdraw():
             flash(exc.message, "error")
         else:
             flash(
-                f"Withdrawal requested. A 1% fee is included in the wallet hold; the simulated payout is ${form.amount.cents / 100:,.2f} after review.",
+                f"Withdrawal requested. The wallet hold includes the 1% fee. The amount requested is ${form.amount.cents / 100:,.2f}.",
                 "success",
             )
             return redirect(url_for("wallet.index"))
     return render_template(
         "wallet/index.html",
-        **_wallet_context(deposit_form=DepositForm(), withdrawal_form=form),
+        **_wallet_context(withdrawal_form=form),
     ), 400

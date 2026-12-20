@@ -356,7 +356,7 @@ def _settle_one(investment: Investment) -> Transaction | None:
         amount_cents=amount_cents,
         kind="return",
         description=(
-            f"{investment.plan_name} return · month {month_number} "
+            f"{investment.display_plan_name} return · month {month_number} "
             f"of {investment.term_months}"
             + (f" · installment {payment_number % 2 or 2}/2" if tier_schedule else "")
         ),

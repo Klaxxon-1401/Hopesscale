@@ -19,6 +19,7 @@ def app():
         WTF_CSRF_ENABLED=False,
         RATELIMIT_ENABLED=False,
         DEMO_MODE=True,
+        DEPOSIT_ADDRESSES={"bsc": "0x" + "12" * 20},
     )
     with application.app_context():
         db.create_all()
@@ -62,7 +63,7 @@ def fund_wallet(user: User, cents: int) -> Transaction:
     request = request_deposit(
         user=user,
         amount_cents=cents,
-        network="ethereum",
+        network="bsc",
         source_address="0x" + "11" * 20,
     )
     return demo_confirm_deposit(user=user, transaction_id=request.id)

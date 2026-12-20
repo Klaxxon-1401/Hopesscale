@@ -99,6 +99,11 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     @property
+    def display_plan_name(self) -> str:
+        tier = TIERS.get(self.plan_code)
+        return tier.name if tier else self.plan_name
+
+    @property
     def payout_days(self) -> tuple[int, int]:
         tier = TIERS.get(self.plan_code)
         return tier.payout_days if tier else (10, 20)

@@ -1,48 +1,14 @@
 {% extends "layouts/auth.html" %}
 {% from "components/ui.html" import icon, field %}
 
-{% block title %}Sign in · Finpulse Capital{% endblock %}
+{% block title %}Sign in · Hopesscale{% endblock %}
 
 {% block auth_content %}
 <div class="auth-heading">
   <span class="eyebrow"><span class="eyebrow-line"></span> Member access</span>
-  <h1>Welcome<br><em>back.</em></h1>
-  <p>Sign in to see your positions, payment schedule and invites.</p>
+  <h1>Welcome back</h1>
+  <p>Sign in to track your investments and see your latest credits.</p>
 </div>
-
-{% if demo_accounts %}
-<div class="demo-box">
-  <button class="button button-secondary demo-open-button" type="button" data-demo-open>
-    <span class="demo-pip"></span> Try a demo account {{ icon("arrow-up-right", 15) }}
-  </button>
-</div>
-
-<dialog class="demo-modal" data-demo-dialog aria-labelledby="demo-dialog-title">
-  <div class="demo-modal-head">
-    <div>
-      <span class="eyebrow"><span class="eyebrow-line"></span> Demo access</span>
-      <h2 id="demo-dialog-title">Choose an account</h2>
-    </div>
-    <button class="icon-button" type="button" data-demo-close aria-label="Close demo accounts">{{ icon("x", 18) }}</button>
-  </div>
-  <p class="demo-modal-note">Pick an account to fill in its sign-in details. No signup needed.</p>
-  <div class="demo-accounts">
-    {% for account in demo_accounts %}
-    <button
-      type="button"
-      class="demo-account"
-      data-demo-email="{{ account.email }}"
-      data-demo-password="{{ account.password }}"
-    >
-      <span class="demo-avatar">{{ account.name.split(' ')[0][0] }}{{ account.name.split(' ')[-1][0] }}</span>
-      <span class="demo-person"><strong>{{ account.name }}</strong><small>{{ account.role }}</small></span>
-      <span class="demo-use">Use {{ icon("arrow-right", 14) }}</span>
-    </button>
-    {% endfor %}
-  </div>
-  <p class="demo-hint">Demo accounts are available while demo access is enabled.</p>
-</dialog>
-{% endif %}
 
 <form class="auth-form" method="post" action="{{ url_for('auth.login') }}" novalidate>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -67,5 +33,5 @@
   </button>
 </form>
 
-<p class="auth-switch">New to Finpulse Capital? <a href="{{ url_for('auth.signup') }}">Create an account</a></p>
+<p class="auth-switch">New to Hopesscale? <a href="{{ url_for('auth.signup') }}">Create an account</a></p>
 {% endblock %}

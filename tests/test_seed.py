@@ -70,14 +70,15 @@ def test_ensure_demo_accounts_is_idempotent(app):
     assert len(second) == 2
 
 
-def test_login_page_lists_admin_demo_account(app, client):
+def test_login_page_does_not_expose_seeded_credentials(app, client):
     assert seed_demo() is True
     ensure_demo_accounts()
 
     response = client.get("/login")
 
     assert response.status_code == 200
-    assert ADMIN_EMAIL.encode() in response.data
+    assert ADMIN_EMAIL.encode() not in response.data
+    assert app.config["DEMO_PASSWORD"].encode() not in response.data
     assert ADMIN_EMAIL in {person[1] for person in DEMO_PEOPLE}
 
 

@@ -1,4 +1,4 @@
-# Finpulse Capital
+# Hopesscale
 
 A full-stack **educational fintech prototype**: a dark, editorial investment
 workspace with wallet funding, simulated monthly returns, and a five-level
@@ -27,7 +27,7 @@ real money.
   Each verified deposit opens one account with its own UUID, tier snapshot,
   amount and payout schedule. Affiliate credits from that deposit go to the
   referrer's wallet.
-- Verified deposits also accrue $0.30 per deposit per day. Withdrawals include
+- Verified deposits also accrue $4.33 per deposit per day. Withdrawals include
   a 1% service fee; tier installments are scheduled on the 10th and 25th.
 - A scheduler entry point that settles due installments idempotently.
 - Immutable transaction ledger, referral commission audit table, and activity
@@ -69,7 +69,7 @@ This chain lets Alex and Maya each see five referral levels. Run
 and their activity while preserving the administrator account. The demo password comes from `DEMO_PASSWORD` and can be
 overridden before seeding.
 
-### Finpulse Capital plan
+### Hopesscale plan
 
 At the $1,000 / ₹105,000 reference amount, a verified deposit earns a $50 spot
 bonus. The account pays ₹6,500 on the 10th and 25th for 15 months (₹13,000
@@ -80,6 +80,15 @@ accounts keep their recorded amounts, term and schedule.
 Each deposit must be exactly $1,000 (₹105,000). Verification opens one account, credits the spot bonus to the wallet and triggers five-level affiliate credits. The account UUID links the deposit, schedule,
 admin record and user notification. An account opening modal appears on the
 user's next page load and is polled while they are signed in.
+
+### Deposit receiving addresses
+
+Set `DEPOSIT_ADDRESS_BSC` and `DEPOSIT_ADDRESS_TRON` to the public receiving
+addresses for your USDT wallets. The deposit form displays the saved address
+for the selected network and disables submissions on networks with no valid
+address. An administrator verifies the external transfer before crediting it.
+Use a private administrator credential and disable demo mode on a deployment
+that displays actual receiving addresses.
 
 ## Quick start
 
@@ -105,21 +114,15 @@ flask --app run.py run --debug
 
 Open <http://127.0.0.1:5000>.
 
-## Deploy a temporary demo on Render
+## Deploy on Render
 
-The repository includes a `render.yaml` Blueprint for the full Flask site and
-PostgreSQL database. Push this repository to GitHub, then in Render choose
-**New → Blueprint** and connect the repository. Render will create the web
-service and database, generate a secret key, and seed the fictional demo
-workspace before each server start. Later boots also run an idempotent
-account-repair step, so demo sign-ins added by newer releases (such as
-`admin@sigma.demo`) appear even when the database was seeded by an older build.
-Open the service URL and sign in with
-`alex@sigma.demo` / `SigmaDemo!2026`.
+The repository includes a `render.yaml` Blueprint for the Flask site and
+PostgreSQL database. The Blueprint initializes the schema and starts Gunicorn
+with automatic demo seeding disabled. For an existing service, keep its
+database and configure the two receiving addresses in its environment. Rotate
+any previously shared admin password before enabling deposits.
 
-This hosted configuration keeps the simulated wallet and return workflows
-enabled for testing. It is a public educational prototype, not a financial
-service. Render's free web service sleeps after 15 minutes without traffic, so
+Render's free web service sleeps after 15 minutes without traffic, so
 the next visit may take about a minute to wake. Its free PostgreSQL database is
 temporary and expires after 30 days; export anything you want to keep before
 then. See [Render's free instance limits](https://render.com/docs/free).
@@ -166,7 +169,7 @@ See `.env.example` for the full list.
 | `APP_ENV` | `development` | Selects `development`, `testing`, `demo`, or `production` |
 | `SECRET_KEY` | dev placeholder | Session signing key; production requires 32+ characters |
 | `DATABASE_URL` | SQLite | SQLAlchemy URI; PostgreSQL in production |
-| `DEMO_MODE` | `true` | Enables destructive simulation endpoints |
+| `DEMO_MODE` | `true` locally, `false` on Render | Enables internal simulation helpers |
 | `DEMO_PASSWORD` | `SigmaDemo!2026` | Password used by seeded users |
 | `SESSION_HOURS` | `8` | Absolute session lifetime |
 | `SESSION_COOKIE_SECURE` | `false` | Require HTTPS for the session cookie |
@@ -248,7 +251,7 @@ This avoids floating-point drift in ledgers and commission splits.
 
 ### Legacy position plans
 
-New accounts use the Finpulse Capital plan. The older
+New accounts use the Hopesscale plan. The older
 plan snapshots remain readable for positions created before the tier update.
 
 | Plan | Minimum | Term | Monthly rate | Annualised display |
@@ -316,12 +319,11 @@ edges upward with cycle protection and a hard five-level cap. Each payout has a 
 ### Wallet lifecycle
 
 - **Deposit:** creates a pending transaction. The balance changes only when a
-  provider confirms it. Duplicate transaction hashes are rejected per tenant.
+  reviewer confirms the external transfer. Duplicate transaction hashes supplied to the service are rejected per tenant.
 - **Withdrawal:** checks available cash, reserves it immediately, and creates a
   pending transaction. Approval settles it; rejection writes a separate
   `withdrawal_refund` credit so the statement remains auditable.
-- **Demo controls:** confirmation, approval, rejection, and early return
-  settlement exist only while `DEMO_MODE=true`.
+- Local seed and test helpers are available with `DEMO_MODE=true`. The browser exposes the admin review flow.
 
 ## Security notes
 
@@ -337,14 +339,12 @@ edges upward with cycle protection and a hard five-level cap. Each payout has a 
   styles, or event handlers. Fonts and scripts are served locally.
 - Additional headers: frame denial, `nosniff`, referrer policy, permissions
   policy, COOP, and HSTS on HTTPS responses.
-- **Rate limits** cover login, signup, deposits, withdrawals, investments, and
-  demo transitions. Use Redis in production.
+- **Rate limits** cover login, signup, deposits, withdrawals and investments. Use Redis in production.
 - Inputs are validated by WTForms and re-validated in services (amount limits,
   supported networks, address formats, plan codes, ownership).
 - Session identities are re-checked against the database on every request;
   suspended users or tenants are logged out.
-- Demo routes return 404 when `DEMO_MODE` is disabled. Seeding refuses to run
-  outside demo mode.
+- Demo settlement helpers are disabled when `DEMO_MODE` is off.
 - Production startup fails if critical settings are unsafe.
 
 ### Production deployment sketch

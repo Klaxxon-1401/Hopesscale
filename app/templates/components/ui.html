@@ -74,10 +74,10 @@
 {%- endmacro %}
 
 {% macro logo(compact=false) -%}
-<a class="brand" href="{{ url_for('public.landing') }}" aria-label="Finpulse Capital home">
-  <img src="{{ url_for('static', filename='img/mark.svg') }}" width="34" height="34" alt="" class="brand-mark">
+<a class="brand" href="{{ url_for('public.landing') }}" aria-label="Hopesscale home">
+  <img src="{{ url_for('static', filename='img/hopesscale.png') }}" width="36" height="36" alt="" class="brand-mark">
   {% if not compact %}
-  <span class="brand-type"><span class="brand-name">Finpulse</span><span class="brand-suffix">Capital</span></span>
+  <span class="brand-name">Hopesscale</span>
   {% endif %}
 </a>
 {%- endmacro %}

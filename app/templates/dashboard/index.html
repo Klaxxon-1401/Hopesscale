@@ -2,14 +2,14 @@
 {% from "components/ui.html" import icon, empty_state %}
 {% from "components/ledger.html" import transaction_row with context %}
 
-{% block title %}Dashboard · Finpulse Capital{% endblock %}
+{% block title %}Dashboard · Hopesscale{% endblock %}
 
 {% block app_content %}
 <div class="page-head">
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Account overview</span>
-    <h1>Welcome back,<br><em>{{ current_user.first_name }}.</em></h1>
-    <p>Here’s what’s happening with your accounts, payouts and invites.</p>
+    <h1>{{ "Welcome" if first_dashboard_visit else "Welcome back" }}, <em>{{ current_user.first_name }}.</em></h1>
+    <p>Track your investments, daily credits and referrals.</p>
   </div>
   <div class="page-actions">
     <a class="button button-secondary" href="{{ url_for('wallet.index') }}">{{ icon("wallet", 16) }} Manage wallet</a>
@@ -56,7 +56,8 @@
       <span class="kpi-caption">Example</span>
     </div>
     <div class="kpi-mini-rows">
-      <span>Next cycle</span><b>{{ summary.next_installments[0].due_on|date("%b %d") if summary.next_installments else "—" }}</b>
+      <span>Daily wallet credit</span><b>{{ daily_credit_cents|money }}</b>
+      <span>Per verified deposit</span><b>{{ daily_rate_cents|money }}/day</b>
     </div>
   </article>
 
@@ -79,7 +80,7 @@
   <div class="distribution-card">
     <header class="distribution-card-head">
       <span class="eyebrow eyebrow-light"><span></span> Payment schedule</span>
-      <span class="distribution-network">USD <i>·</i> demo ledger</span>
+      <span class="distribution-network">USD</span>
     </header>
 
     <div class="distribution-summary">
@@ -145,7 +146,7 @@
         <div class="chart-canvas">
           <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-labelledby="chartTitle chartDesc">
             <title id="chartTitle">Illustrative monthly distributions across the next twelve months</title>
-            <desc id="chartDesc">A demo projection based on currently active accounts. Total projected monthly distribution is {{ summary.monthly_income_cents|money }}.</desc>
+            <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly distribution is {{ summary.monthly_income_cents|money }}.</desc>
             <defs>
               <linearGradient id="dashboardFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#FFD600" stop-opacity=".2"/>
@@ -219,7 +220,7 @@
         {% endfor %}
       </div>
       {% else %}
-        {{ empty_state("No activity yet", "Your requests and demo credits will show up here.", "Open wallet", url_for('wallet.index'), "activity") }}
+        {{ empty_state("No activity yet", "Your requests and wallet credits will show up here.", "Open wallet", url_for('wallet.index'), "activity") }}
       {% endif %}
     </section>
   </div>
@@ -241,7 +242,7 @@
         <a class="button button-primary button-small" href="{{ url_for('wallet.index') }}">Add funds</a>
         <a class="button button-secondary button-small" href="{{ url_for('wallet.index') }}#withdraw">Withdraw</a>
       </div>
-      <p class="capital-note">{{ icon("shield", 13) }} Demo balance · private to your account</p>
+      <p class="capital-note">{{ icon("shield", 13) }} Private wallet balance</p>
     </section>
 
     <section class="panel">
@@ -294,10 +295,6 @@
       <a class="rail-link" href="{{ url_for('referrals.index') }}">Open affiliate network <span>{{ icon("arrow-up-right", 14) }}</span></a>
     </section>
 
-    <section class="rail-note">
-      <span>{{ icon("info", 16) }}</span>
-      <p>This is a demo account. Its balances, payment estimates and invite credits are examples. No real trades or payments happen here.</p>
-    </section>
   </aside>
 </div>
 
@@ -310,7 +307,7 @@
     <span class="chip">{{ icon("clock", 13) }} 10th and 25th</span>
   </div>
   <p class="payout-forecast-note">
-    You are on {{ tiers[current_user.tier_code].name }}: {{ "${:,.2f}".format(tiers[current_user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[current_user.tier_code].monthly_return_inr) }} monthly for {{ tiers[current_user.tier_code].term_months }} months, split across the 10th and 25th. Verified deposits also receive a {{ tiers[current_user.tier_code].spot_bonus_bps / 100 }}% spot bonus and $0.30 daily growth.
+    You are on {{ tiers[current_user.tier_code].name }}: {{ "${:,.2f}".format(tiers[current_user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[current_user.tier_code].monthly_return_inr) }} monthly for {{ tiers[current_user.tier_code].term_months }} months, split across the 10th and 25th. Verified deposits also receive a {{ tiers[current_user.tier_code].spot_bonus_bps / 100 }}% spot bonus and {{ daily_rate_cents|money }} in daily credits per funded account.
     The table estimates scheduled installments and daily credits. Affiliate commissions are
     credited when someone in your tree's deposit is verified; the current rates are {% for level in referral.by_level %}L{{ level.level }}
     {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
@@ -319,7 +316,7 @@
   <div class="payout-balance-summary">
     <div><span>Wallet balance</span><strong>{{ totals.available_cents|money }}</strong></div>
     <div><span>Your active account capital</span><strong>{{ summary.active_principal_cents|money }}</strong></div>
-    <div><span>People in your tree</span><strong>{{ referral.downline_count }}</strong></div>
+    <div><span>Daily wallet credit</span><strong>{{ daily_credit_cents|money }}</strong><small>{{ daily_rate_cents|money }} per verified deposit</small></div>
   </div>
   <div class="table-wrap payout-forecast-table-wrap">
     <table class="data-table payout-forecast-table">

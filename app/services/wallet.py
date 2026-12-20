@@ -15,6 +15,7 @@ from ..constants import (
     ACCOUNT_DEPOSIT_CENTS,
     ACCOUNT_DEPOSIT_ERROR,
     DAILY_GROWTH_CENTS_PER_DEPOSIT,
+    NETWORKS,
     TIERS,
     WITHDRAWAL_FEE_BPS,
     WITHDRAWAL_REQUEST_DAYS,
@@ -82,13 +83,24 @@ def request_deposit(
         if duplicate:
             raise ServiceError("That transaction hash has already been submitted.")
 
-    platform_address = deposit_address_for(network)
-    # Store the user-provided transaction ID in details for admin visibility
+    return _record_deposit_request(
+        user=user, amount_cents=amount_cents, network=network, source_address=source_address,
+        platform_address=deposit_address_for(network), tx_hash=tx_hash,
+        transaction_id=transaction_id,
+    )
+
+
+def _record_deposit_request(
+    *, user: User, amount_cents: int, network: str, source_address: str,
+    platform_address: str | None, tx_hash: str | None = None,
+    transaction_id: str | None = None,
+) -> Transaction:
     details = {
         "network": network,
         "source_address": source_address,
         "platform_address": platform_address,
-        "provider": "manual-demo",
+        "asset": "USDT" if platform_address else None,
+        "provider": "manual" if platform_address else "manual-demo",
         "user_transaction_id": transaction_id,
     }
     request = Transaction(
@@ -99,7 +111,7 @@ def request_deposit(
         status="pending",
         amount_cents=amount_cents,
         balance_after_cents=None,
-        description=f"Deposit via {network.title()} awaiting confirmation",
+        description=f"Deposit via {NETWORKS[network]} awaiting confirmation",
         external_reference=tx_hash,
         details=details,
     )
@@ -334,7 +346,7 @@ def _reserve_withdrawal(*, user: User, amount_cents: int, network: str,
             "service_fee_cents": fee_cents,
             "service_fee_bps": WITHDRAWAL_FEE_BPS,
             "review": "pending",
-            "provider": "manual-demo",
+            "provider": "manual",
         },
     )
     request.investment_id = account_id
@@ -503,8 +515,8 @@ def credit_due_deposit_growth(
 
     The web app calls this when an authenticated account is opened, catching
     up any days while the service was idle. The idempotency key makes repeated
-    requests safe; one ledger credit records that day's amount for the user's
-    verified deposits.
+    requests safe. A deposit verified after that day's first credit can still
+    receive its own credit for the verification day.
     """
     today = as_of or utc_today()
     deposits = list(
@@ -546,23 +558,33 @@ def credit_due_deposit_growth(
         .limit(1)
     )
     latest_date = latest.settled_at.date() if latest and latest.settled_at else None
-    start_date = (
-        latest_date + timedelta(days=1)
-        if latest_date
-        else min(start_on for _, start_on in growth_deposits)
-    )
+    already_credited = set()
+    if latest_date and latest_date <= today:
+        day_key = f"{prefix}{latest_date.isoformat()}"
+        for credit in db.session.scalars(
+            select(Transaction).where(
+                Transaction.tenant_id == user.tenant_id,
+                Transaction.user_id == user.id,
+                Transaction.idempotency_key.like(f"{day_key}%"),
+            )
+        ):
+            already_credited.update(credit.details.get("deposit_ids", ()))
 
     credited_days = 0
     credited_cents = 0
-    accrual_date = start_date
+    accrual_date = latest_date or min(start_on for _, start_on in growth_deposits)
     while accrual_date <= today:
         active_deposits = [
             deposit
             for deposit, starts_on in growth_deposits
             if starts_on <= accrual_date
+            and (accrual_date != latest_date or str(deposit.id) not in already_credited)
         ]
         amount_cents = len(active_deposits) * DAILY_GROWTH_CENTS_PER_DEPOSIT
         if amount_cents:
+            key = f"{prefix}{accrual_date.isoformat()}"
+            if accrual_date == latest_date:
+                key = f"{key}:{active_deposits[0].id}"
             ledger.credit(
                 wallet=wallet,
                 amount_cents=amount_cents,
@@ -575,7 +597,7 @@ def credit_due_deposit_growth(
                     "daily_rate_cents_per_deposit": DAILY_GROWTH_CENTS_PER_DEPOSIT,
                     "deposit_ids": [str(deposit.id) for deposit in active_deposits],
                 },
-                idempotency_key=f"{prefix}{accrual_date.isoformat()}",
+                idempotency_key=key,
                 settled_at=datetime.combine(
                     accrual_date, time(23, 59, 59), tzinfo=timezone.utc
                 ),

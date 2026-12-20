@@ -50,10 +50,6 @@
 
     <div class="sidebar-lower">
       <a class="sidebar-link" href="{{ url_for('public.landing') }}">{{ icon("external", 17) }} View public site</a>
-      <div class="sidebar-help">
-        <span class="help-icon">{{ icon("shield", 16) }}</span>
-        <div><strong>Demo account</strong><p>No real trades or payments.</p></div>
-      </div>
 
       <div class="user-card">
         <div class="avatar">{{ current_user.initials }}</div>
@@ -77,12 +73,9 @@
           <span class="sr-only">Open navigation</span>
           {{ icon("menu", 21) }}
         </button>
-        <span class="topbar-breadcrumb">{% if current_user.role == 'admin' %}Admin{% else %}Finpulse Capital{% endif %} <span>/</span> {{ active_page|replace('_', ' ')|capitalize if active_page else 'Account' }}</span>
+        <span class="topbar-breadcrumb">{% if current_user.role == 'admin' %}Admin{% else %}Hopesscale{% endif %} <span>/</span> {{ active_page|replace('_', ' ')|capitalize if active_page else 'Account' }}</span>
       </div>
       <div class="topbar-right">
-        {% if demo_mode %}
-          <span class="demo-pill"><span class="demo-pip"></span> Demo environment</span>
-        {% endif %}
         {% if current_user.role != 'admin' %}
         <a class="topbar-action" href="{{ url_for('wallet.index') }}">{{ icon("plus", 15) }} Add funds</a>
         {% endif %}
@@ -93,7 +86,7 @@
       {% block app_content %}{% endblock %}
 
       <footer class="app-footer">
-        <span>© {{ current_year }} Finpulse Capital. Demo site.</span>
+        <span>© {{ current_year }} Hopesscale.</span>
         <span class="app-footer-links"><a href="{{ url_for('public.landing') }}">Home</a><span>·</span><span>Not financial advice</span></span>
       </footer>
     </main>

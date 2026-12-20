@@ -1,12 +1,12 @@
 {% extends "layouts/auth.html" %}
 {% from "components/ui.html" import icon, field %}
 
-{% block title %}Create an account · Finpulse Capital{% endblock %}
+{% block title %}Create an account · Hopesscale{% endblock %}
 
 {% block auth_content %}
 <div class="auth-heading auth-heading-compact">
-  <span class="eyebrow"><span class="eyebrow-line"></span> Create an account</span>
-  <h1>Make it<br><em>your own.</em></h1>
+  <h1>Welcome to <em>Hopesscale</em></h1>
+  <p>Create your account to get started.</p>
 </div>
 
 {% if invite_code %}
@@ -63,7 +63,8 @@
             <span class="account-tier-price">Deposit per account: ${{ "{:,.0f}".format(tier.entry_amount_usd_cents / 100) }}</span>
             <span class="account-tier-return">₹{{ "{:,.0f}".format(tier.monthly_return_inr) }} monthly</span>
             <span class="account-tier-detail">₹6,500 per installment on the 10th and 25th · {{ tier.term_months }} months</span>
-            <span class="account-tier-detail">Levels:
+            <span class="account-tier-detail">{{ daily_rate_cents|money }} in daily credits per verified deposit</span>
+            <span class="account-tier-detail">Level Commission
               {% for rate in tier.referral_rates_bps %}{{ "%.2f"|format(rate / 100) }}%{% if not loop.last %} · {% endif %}{% endfor %}
             </span>
           </span>
@@ -76,7 +77,7 @@
 
   {{ field(form.referral_code, placeholder="e.g. K7M4PZQX", autocomplete="off") }}
 
-  {{ field(form.accept_terms, label="I understand this is a demo, not a real investment service (Required)") }}
+  {{ field(form.accept_terms, label=form.accept_terms.label.text ~ " (Required)") }}
 
   <button class="button button-primary button-full button-large auth-submit" type="submit">
     <span>Create account</span>{{ icon("arrow-up-right", 17) }}

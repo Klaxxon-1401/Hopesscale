@@ -17,38 +17,63 @@ ledger. That shortcut is disabled automatically in production.
 from __future__ import annotations
 
 import re
+from hashlib import sha256
 
 from flask import current_app
 
+from ..constants import NETWORKS
 from .errors import ServiceError
 
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
-BTC_ADDRESS_RE = re.compile(r"^(?:bc1[a-zA-HJ-NP-Z0-9]{25,89}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$")
-SOL_ADDRESS_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+TRON_ADDRESS_RE = re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
+BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 TX_HASH_RE = re.compile(r"^(?:0x)?[a-zA-Z0-9]{8,128}$")
 
 
 def validate_network(network: str) -> str:
-    if network not in current_app.config["DEPOSIT_ADDRESSES"]:
+    if network not in NETWORKS:
         raise ServiceError("Choose a supported payment network.")
     return network
 
 
 def deposit_address_for(network: str) -> str:
     validate_network(network)
-    return current_app.config["DEPOSIT_ADDRESSES"][network]
+    address = current_app.config["DEPOSIT_ADDRESSES"].get(network, "")
+    try:
+        return validate_wallet_address(address, network)
+    except ServiceError:
+        raise ServiceError(f"Deposits on {NETWORKS[network]} are currently unavailable.") from None
+
+
+def available_deposit_addresses() -> dict[str, str]:
+    addresses = {}
+    for network in NETWORKS:
+        try:
+            addresses[network] = deposit_address_for(network)
+        except ServiceError:
+            continue
+    return addresses
+
+
+def _valid_tron_address(address: str) -> bool:
+    if not TRON_ADDRESS_RE.fullmatch(address):
+        return False
+    decoded = 0
+    for character in address:
+        decoded = decoded * 58 + BASE58_ALPHABET.index(character)
+    raw = decoded.to_bytes(25, "big")
+    payload, checksum = raw[:-4], raw[-4:]
+    return payload[0] == 0x41 and sha256(sha256(payload).digest()).digest()[:4] == checksum
 
 
 def validate_wallet_address(address: str, network: str) -> str:
     """Perform format-level checks; on-chain ownership requires a provider."""
     network = validate_network(network)
     address = (address or "").strip()
-    patterns = {
-        "ethereum": EVM_ADDRESS_RE,
-        "bitcoin": BTC_ADDRESS_RE,
-        "solana": SOL_ADDRESS_RE,
-    }
-    if not patterns[network].fullmatch(address):
+    is_valid = _valid_tron_address(address) if network == "tron" else bool(
+        EVM_ADDRESS_RE.fullmatch(address) and int(address[2:], 16)
+    )
+    if not is_valid:
         raise ServiceError("That wallet address is not valid for the selected network.")
     return address
 

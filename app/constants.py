@@ -64,9 +64,9 @@ PLAN_CHOICES = [(plan.code, plan.name) for plan in PLANS.values()]
 # --------------------------------------------------------------------------
 # Deposit and withdrawal economics
 # --------------------------------------------------------------------------
-# Each account tier sets a spot bonus. Verified deposits also accrue $0.30 per
+# Each account tier sets a spot bonus. Verified deposits also accrue $4.33 per
 # day. Withdrawals are requested as net payout; the 1% fee is added to the hold.
-DAILY_GROWTH_CENTS_PER_DEPOSIT = 30
+DAILY_GROWTH_CENTS_PER_DEPOSIT = 433
 WITHDRAWAL_FEE_BPS = 100
 ACCOUNT_DEPOSIT_CENTS = 100_000
 ACCOUNT_DEPOSIT_ERROR = "Each new account requires a deposit of exactly $1,000."
@@ -113,7 +113,7 @@ class AccountTier:
 TIERS: dict[str, AccountTier] = {
     "finpulse": AccountTier(
         code="finpulse",
-        name="Finpulse Capital",
+        name="Hopesscale",
         entry_amount_usd_cents=ACCOUNT_DEPOSIT_CENTS,
         entry_amount_inr=105_000,
         spot_bonus_bps=500,
@@ -132,25 +132,10 @@ REFERRAL_RATES_BY_TIER = {
 
 # Payment networks used by the manual deposit/withdrawal flow.
 NETWORKS: dict[str, str] = {
-    "ethereum": "Ethereum (ERC-20)",
-    "bitcoin": "Bitcoin",
-    "solana": "Solana",
+    "bsc": "Binance Smart Chain",
+    "tron": "Tron Chain",
 }
 NETWORK_CHOICES = list(NETWORKS.items())
-
-
-# Seeded in development by ``flask --app run.py init-db --seed``. Never ship
-# these credentials or seed data into a production database.
-DEMO_ACCOUNTS = (
-    {"name": "Alex Morgan", "email": "alex@sigma.demo", "role": "Member"},
-    {"name": "Maya Chen", "email": "maya@sigma.demo", "role": "Level 1 · invited by Alex"},
-    {"name": "Jonas Reed", "email": "jonas@sigma.demo", "role": "Level 1 · invited by Maya"},
-    {"name": "Priya Shah", "email": "priya@sigma.demo", "role": "Level 2 · invited by Jonas"},
-    {"name": "Leo Park", "email": "leo@sigma.demo", "role": "Level 3 · invited by Priya"},
-    {"name": "Noor Haddad", "email": "noor@sigma.demo", "role": "Level 4 · invited by Leo"},
-    {"name": "Elena Rossi", "email": "elena@sigma.demo", "role": "Level 5 · invited by Noor"},
-    {"name": "Admin User", "email": "admin@sigma.demo", "role": "admin"},
-)
 
 
 TRANSACTION_KIND_LABELS = {

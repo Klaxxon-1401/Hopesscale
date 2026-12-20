@@ -2,7 +2,7 @@
 {% from "components/ui.html" import icon, empty_state %}
 {% from "components/ledger.html" import transaction_row, status_badge with context %}
 
-{% block title %}Affiliate network · Finpulse Capital{% endblock %}
+{% block title %}Affiliate network · Hopesscale{% endblock %}
 
 {% block app_content %}
 <div class="page-head">
@@ -32,9 +32,9 @@
   </div>
 
   <div class="referral-hero-stats">
-    <div><span>Total invite credits</span><strong>{{ overview.total_earned_cents|money }}</strong><small>Demo values only</small></div>
+    <div><span>Total referral credits</span><strong>{{ overview.total_earned_cents|money }}</strong></div>
     <div><span>People invited</span><strong>{{ overview.downline_count }}</strong><small>{{ overview.direct_count }} direct · {{ overview.max_depth }} levels deep</small></div>
-    <div><span>Where credits go</span><strong>Demo balance</strong><small>No real money is paid</small></div>
+    <div><span>Where credits go</span><strong>Your wallet</strong></div>
   </div>
 
   <div class="referral-hero-ladder" aria-hidden="true">
@@ -61,7 +61,7 @@
           <span role="columnheader">Who invited them</span>
           <span role="columnheader">Rate</span>
           <span role="columnheader">People</span>
-          <span role="columnheader">Demo credits</span>
+          <span role="columnheader">Referral credits</span>
         </div>
         {% for level in overview.by_level %}
         <div class="commission-row" role="row">
@@ -114,7 +114,7 @@
                 <span>Joined {{ member.joined_at|date("%b %Y") }}</span>
               </div>
               <div class="member-metric"><span>Account value</span><strong>{{ member.portfolio_cents|money }}</strong></div>
-              <div class="member-metric"><span>Demo credits</span><strong>{{ member.earned_from_member_cents|money }}</strong></div>
+              <div class="member-metric"><span>Referral credits</span><strong>{{ member.earned_from_member_cents|money }}</strong></div>
             </div>
             {% endfor %}
           </div>
@@ -180,14 +180,14 @@
       <ol class="rule-list">
         <li><span>01</span><p>Credits are added after an admin verifies a deposit.</p></li>
         <li><span>02</span><p>Each rate is based on the verified deposit amount.</p></li>
-        <li><span>03</span><p>Credits stay in the demo balance. They are not cash.</p></li>
+        <li><span>03</span><p>Verified referral credits go into your wallet.</p></li>
         <li><span>04</span><p>The activity list keeps a record of each credit.</p></li>
       </ol>
     </section>
 
     <section class="rail-note">
       <span>{{ icon("info", 16) }}</span>
-      <p>All five levels are examples. This demo does not recruit investors or pay real commissions.</p>
+      <p>Each level’s commission is calculated on the verified deposit amount.</p>
     </section>
   </aside>
 </div>

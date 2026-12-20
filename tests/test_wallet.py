@@ -28,7 +28,7 @@ def test_deposit_is_pending_until_confirmed(app):
     request = request_deposit(
         user=user,
         amount_cents=100_000,
-        network="ethereum",
+        network="bsc",
         source_address="0x" + "ab" * 20,
         tx_hash="0x" + "cd" * 32,
     )
@@ -50,7 +50,7 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
         request_deposit(
             user=user,
             amount_cents=100,
-            network="ethereum",
+            network="bsc",
             source_address="0x" + "ab" * 20,
         )
 
@@ -58,7 +58,7 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
     request_deposit(
         user=user,
         amount_cents=100_000,
-        network="ethereum",
+        network="bsc",
         source_address="0x" + "ab" * 20,
         tx_hash=tx_hash,
     )
@@ -66,7 +66,7 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
         request_deposit(
             user=user,
             amount_cents=100_000,
-            network="ethereum",
+            network="bsc",
             source_address="0x" + "ab" * 20,
             tx_hash=tx_hash,
         )
@@ -79,7 +79,7 @@ def eligible_account(monkeypatch):
     day = date(2027, 1, 10)
     deposit.details = {
         **deposit.details,
-        "daily_growth_starts_on": (day - timedelta(days=249)).isoformat(),
+        "daily_growth_starts_on": (day - timedelta(days=17)).isoformat(),
     }
     db.session.commit()
     monkeypatch.setattr("app.services.wallet.utc_today", lambda: day)
@@ -91,7 +91,7 @@ def test_withdrawal_reserves_and_rejection_refunds(app, eligible_account):
     user, account_id = eligible_account
     before = wallet_totals(user)["available_cents"]
     args = dict(user=user, account_id=account_id, amount_cents=3000,
-                network="ethereum", destination_address="0x" + "cd" * 20)
+                network="bsc", destination_address="0x" + "cd" * 20)
     request = request_withdrawal(**args)
     assert request.status == "pending"
     assert wallet_totals(user)["available_cents"] == before - 3030
@@ -118,7 +118,7 @@ def test_withdrawal_cannot_exceed_available_balance(app, eligible_account):
     with pytest.raises(ServiceError, match="cannot cover"):
         request_withdrawal(
             user=user, account_id=account_id, amount_cents=before,
-            network="ethereum", destination_address="0x" + "cd" * 20,
+            network="bsc", destination_address="0x" + "cd" * 20,
         )
     assert wallet_totals(user)["available_cents"] == before
     assert wallet_totals(user)["pending_cents"] == 0
@@ -129,7 +129,7 @@ def test_cross_tenant_actions_are_denied(app, client):
     outsider = make_user(email="owner-b@example.com")
     confirmed = fund_wallet(owner, 100_000)
     pending = request_deposit(
-        user=owner, amount_cents=100_000, network="ethereum",
+        user=owner, amount_cents=100_000, network="bsc",
         source_address="0x" + "ab" * 20,
     )
 
@@ -139,8 +139,7 @@ def test_cross_tenant_actions_are_denied(app, client):
 
     login(client, outsider.email)
     response = client.post(f"/portfolio/{confirmed.investment_id}/simulate-return")
-    assert response.status_code == 302
-    assert b"Investment not found" in client.get(response.location).data
+    assert response.status_code == 404
     assert db.session.get(Investment, confirmed.investment_id).installments_credited == 0
 
 
@@ -155,10 +154,56 @@ def test_activity_filters_scope_to_current_user(app, client):
     table = deposits.data.split(b"<tbody>", 1)[1].split(b"</tbody>", 1)[0]
     assert own.reference.encode() in table
     assert other.reference.encode() not in table
-    assert b"Funded Finpulse" not in table
+    assert b"Funded Hopesscale" not in table
 
     investments = client.get("/activity?kind=investment")
     assert investments.status_code == 200
-    assert b"Funded Finpulse Capital account" in investments.data
+    assert b"Funded Hopesscale account" in investments.data
     assert own.reference.encode() not in investments.data
 
+
+
+def test_deposit_uses_only_the_configured_receiving_address(app, client):
+    user = make_user(email="wallet-networks@example.com")
+    tron_address = "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL"
+    bsc_address = app.config["DEPOSIT_ADDRESSES"]["bsc"]
+    app.config["DEPOSIT_ADDRESSES"] = {"bsc": bsc_address, "tron": tron_address}
+    login(client, user.email)
+
+    wallet = client.get("/wallet")
+    assert bsc_address.encode() in wallet.data
+    assert tron_address.encode() in wallet.data
+    assert b"Binance Smart Chain" in wallet.data
+    assert b"Tron Chain" in wallet.data
+    assert b'<option value="ethereum">' not in wallet.data
+
+    form = {"amount": "1000.00", "network": "tron", "source_address": tron_address}
+    assert client.post("/wallet/deposit", data=form).status_code == 302
+    deposit = db.session.scalar(select(Transaction).where(Transaction.user_id == user.id))
+    assert deposit.details["platform_address"] == tron_address
+    assert deposit.details["asset"] == "USDT"
+    assert deposit.status == "pending"
+
+    app.config["DEPOSIT_ADDRESSES"]["tron"] = tron_address[:-1] + "1"
+    response = client.post("/wallet/deposit", data=form)
+    assert response.status_code == 400
+    assert b"Deposits on Tron Chain are currently unavailable." in response.data
+    assert db.session.scalar(select(func.count(Transaction.id))) == 1
+
+
+def test_each_verified_deposit_adds_one_daily_credit(app, client):
+    user = make_user(email="daily-wallet-growth@example.com")
+    today = date.today()
+    fund_wallet(user, 100_000)
+    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 433
+    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 0
+
+    fund_wallet(user, 100_000)
+    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 433
+    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 0
+    assert credit_due_deposit_growth(user=user, as_of=today + timedelta(days=1))["credited_cents"] == 866
+
+    login(client, user.email)
+    dashboard = client.get("/dashboard")
+    assert b"$8.66" in dashboard.data
+    assert b"$4.33/day" in dashboard.data

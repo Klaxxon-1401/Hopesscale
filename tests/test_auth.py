@@ -14,7 +14,7 @@ def test_public_pages_render(client):
     for path in ("/", "/login", "/signup"):
         response = client.get(path)
         assert response.status_code == 200
-        assert b"Finpulse Capital" in response.data
+        assert b"Hopesscale" in response.data
 
 
 def test_health_probe(client):
@@ -38,6 +38,10 @@ def test_signup_creates_tenant_user_and_wallet(client):
     )
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/dashboard")
+
+    dashboard = client.get("/dashboard")
+    assert b"Welcome, <em>Jordan." in dashboard.data
+    assert b"Welcome back" not in dashboard.data
 
     user = db.session.scalar(select(User).where(User.email == "jordan@example.com"))
     assert user is not None
@@ -113,7 +117,7 @@ def test_signup_rejects_short_password_and_missing_acknowledgment(client):
         },
     )
     assert missing.status_code == 200
-    assert b"Please confirm that this is a demo." in missing.data
+    assert b"Please acknowledge that credits shown in projections are estimates." in missing.data
     assert db.session.scalar(select(func.count(User.id))) == 0
 
 
@@ -152,11 +156,14 @@ def test_login_generic_failure_and_success(client):
 
     dashboard = client.get("/dashboard")
     assert dashboard.status_code == 200
-    assert b"Welcome back" in dashboard.data
+    assert b"Welcome, <em>Test." in dashboard.data
+    assert b"Welcome back" not in dashboard.data
 
     logout = client.post("/logout", follow_redirects=False)
     assert logout.status_code == 302
     assert client.get("/dashboard").status_code == 302
+    login(client, user.email)
+    assert b"Welcome back, <em>Test." in client.get("/dashboard").data
 
 
 def test_open_redirect_target_is_ignored(client):

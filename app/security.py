@@ -113,18 +113,6 @@ def login_required(view):
     return wrapped
 
 
-def demo_only(view):
-    """Hide simulation endpoints completely outside local demo deployments."""
-
-    @functools.wraps(view)
-    def wrapped(*args, **kwargs):
-        if not current_app.config.get("DEMO_MODE"):
-            abort(404)
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
 def admin_required(view):
     """Restrict access to users with the 'admin' role."""
 

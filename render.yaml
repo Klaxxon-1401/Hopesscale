@@ -10,7 +10,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt -r requirements-postgres.txt
-    startCommand: flask --app run.py init-db --seed && gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    startCommand: flask --app run.py init-db && gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
     healthCheckPath: /healthz
     envVars:
       - key: APP_ENV
@@ -22,7 +22,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: DEMO_MODE
-        value: "true"
+        value: "false"
       - key: TRUST_PROXY_HEADERS
         value: "true"
       - key: FORCE_HTTPS

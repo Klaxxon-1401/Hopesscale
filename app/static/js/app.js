@@ -1,4 +1,4 @@
-/* Finpulse Capital — progressive enhancements for the server-rendered UI.
+/* Hopesscale — progressive enhancements for the server-rendered UI.
    Every control is optional: forms still work without this file. */
 
 (function () {
@@ -184,43 +184,6 @@
     update();
   });
 
-  /* ------------------------------------------------------------- demo fill */
-  var demoDialog = $("[data-demo-dialog]");
-  var demoOpen = $("[data-demo-open]");
-  var demoClose = $("[data-demo-close]");
-  if (demoOpen && demoDialog && typeof demoDialog.showModal === "function") {
-    demoOpen.addEventListener("click", function () {
-      demoDialog.showModal();
-    });
-    if (demoClose) {
-      demoClose.addEventListener("click", function () {
-        demoDialog.close();
-      });
-    }
-    demoDialog.addEventListener("click", function (event) {
-      if (event.target === demoDialog) demoDialog.close();
-    });
-  }
-
-  $$("[data-demo-email]").forEach(function (button) {
-    button.addEventListener("click", function () {
-      var form = document.querySelector("form.auth-form");
-      if (!form) return;
-      var email = form.querySelector('input[name="email"]');
-      var password = form.querySelector('input[name="password"]');
-      if (!email || !password) return;
-      email.value = button.getAttribute("data-demo-email") || "";
-      password.value = button.getAttribute("data-demo-password") || "";
-      email.dispatchEvent(new Event("input", { bubbles: true }));
-      password.dispatchEvent(new Event("input", { bubbles: true }));
-      var submit = form.querySelector('button[type="submit"]');
-      button.classList.add("is-used");
-      var dialog = button.closest("dialog");
-      if (dialog && dialog.open) dialog.close();
-      if (submit) submit.focus({ preventScroll: true });
-    });
-  });
-
   /* ---------------------------------------------------------- plan select */
   $$("[data-select-plan]").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -331,6 +294,26 @@
         });
     });
   });
+
+  var depositNetwork = $("#deposit_network");
+  if (depositNetwork) {
+    var depositForm = depositNetwork.form;
+    var destinations = depositForm.querySelectorAll("[data-deposit-network]");
+    var depositSubmit = depositForm.querySelector("[data-deposit-submit]");
+
+    function showDepositAddress() {
+      var available = false;
+      destinations.forEach(function (destination) {
+        var selected = destination.dataset.depositNetwork === depositNetwork.value;
+        destination.hidden = !selected;
+        if (selected) available = destination.dataset.addressAvailable === "true";
+      });
+      depositSubmit.disabled = !available;
+    }
+
+    depositNetwork.addEventListener("change", showDepositAddress);
+    showDepositAddress();
+  }
 
   /* --------------------------------------------------------- back button */
   $$("[data-history-back]").forEach(function (button) {

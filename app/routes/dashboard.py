@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import func, select
 
-from flask import Blueprint, g, render_template
+from flask import Blueprint, g, render_template, session
 
 from ..extensions import db
 from ..models import Transaction
@@ -55,6 +55,8 @@ def index():
 
     return render_template(
         "dashboard/index.html",
+        first_dashboard_visit=session.pop("first_dashboard_visit", False),
+        daily_credit_cents=payout_forecast[0]["daily_credit_cents"],
         summary=summary,
         referral=referral,
         totals=totals,

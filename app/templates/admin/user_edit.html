@@ -81,7 +81,7 @@
     </div>
     <p class="payout-forecast-note">
       Completed withdrawals have been marked paid. Pending withdrawal requests still need review and payment.
-      {{ tiers[user.tier_code].name }} pays {{ "${:,.2f}".format(tiers[user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[user.tier_code].monthly_return_inr) }} per month for {{ tiers[user.tier_code].term_months }} months, split on the 10th and 25th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus and add $0.30 per day.
+      {{ tiers[user.tier_code].name }} pays {{ "${:,.2f}".format(tiers[user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[user.tier_code].monthly_return_inr) }} per month for {{ tiers[user.tier_code].term_months }} months, split on the 10th and 25th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus and add {{ daily_rate_cents|money }} per day.
       Affiliate commissions are credited when an affiliate's deposit is verified, at this user's tier rates:
       {% for level in referral.by_level %}L{{ level.level }} {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
     </p>
@@ -95,7 +95,7 @@
           <tbody>{% for account in tier_accounts %}<tr>
             <td><code class="member-id-admin">{{ account.id|string|upper }}</code></td>
             <td>{{ account.source_deposit.reference }}</td>
-            <td>{{ account.plan_name }}</td>
+            <td>{{ account.display_plan_name }}</td>
             <td class="cell-amount">{{ account.principal_cents|money }}</td>
             <td class="cell-amount">{{ account.monthly_return_cents|money }} / {{ account.monthly_return_cents|money_inr }}</td>
             <td class="cell-date">{% if account.status == "active" %}{{ account.next_credit_on|date("%b %d, %Y") }}{% else %}Complete{% endif %}</td>

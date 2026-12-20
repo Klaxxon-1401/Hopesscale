@@ -4,17 +4,16 @@ from __future__ import annotations
 
 from flask import (
     Blueprint,
-    current_app,
     flash,
     g,
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 from sqlalchemy import select
 
-from ..constants import DEMO_ACCOUNTS
 from ..extensions import db, limiter
 from ..forms import LoginForm, SignupForm
 from ..models import User
@@ -31,20 +30,6 @@ def _home_for_user(user: User) -> str:
     if user.role == "admin":
         return url_for("admin.dashboard")
     return url_for("dashboard.index")
-
-
-def _demo_accounts() -> list[dict]:
-    if not current_app.config.get("DEMO_MODE"):
-        return []
-    emails = [account["email"] for account in DEMO_ACCOUNTS]
-    existing = set(
-        db.session.scalars(select(User.email).where(User.email.in_(emails))).all()
-    )
-    return [
-        {**account, "password": current_app.config["DEMO_PASSWORD"]}
-        for account in DEMO_ACCOUNTS
-        if account["email"] in existing
-    ]
 
 
 def _referrer_preview(code: str) -> User | None:
@@ -86,6 +71,7 @@ def signup():
         else:
             start_session(result.user)
             record_login(result.user)
+            session["first_dashboard_visit"] = True
             flash("Your account is ready.", "success")
             return redirect(url_for("dashboard.index"))
 
@@ -120,8 +106,12 @@ def login():
             flash("Email or password is incorrect.", "error")
         else:
             start_session(user)
+            first_login = user.last_login_at is None
             record_login(user)
-            flash(f"Welcome back, {user.first_name}.", "success")
+            if first_login:
+                session["first_dashboard_visit"] = True
+            greeting = "Welcome" if first_login else "Welcome back"
+            flash(f"{greeting}, {user.first_name}.", "success")
             home = _home_for_user(user)
             # Do not send administrators back into a customer page after
             # authentication. Preserve `next` only for admin destinations.
@@ -133,7 +123,6 @@ def login():
         "auth/login.html",
         form=form,
         next_target=next_target or "",
-        demo_accounts=_demo_accounts(),
         active_page="login",
     )
 

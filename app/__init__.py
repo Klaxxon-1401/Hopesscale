@@ -1,4 +1,4 @@
-"""Application factory for Finpulse Capital."""
+"""Application factory for Hopesscale."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .cli import register_cli
 from .config import BASE_DIR, CONFIG_MAP
 from .constants import (
+    DAILY_GROWTH_CENTS_PER_DEPOSIT,
     NETWORK_CHOICES,
     NETWORKS,
     PLANS,
@@ -153,7 +154,7 @@ def _register_template_helpers(app: Flask) -> None:
             "network_choices": NETWORK_CHOICES,
             "transaction_kind_labels": TRANSACTION_KIND_LABELS,
             "transaction_status_labels": TRANSACTION_STATUS_LABELS,
-            "demo_mode": app.config["DEMO_MODE"],
+            "daily_rate_cents": DAILY_GROWTH_CENTS_PER_DEPOSIT,
             "app_name": app.config["APP_NAME"],
             "support_email": app.config["SUPPORT_EMAIL"],
             "current_year": datetime.now(timezone.utc).year,

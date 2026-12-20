@@ -20,7 +20,7 @@ def test_verified_deposit_pays_single_plan_and_all_five_levels(app, monkeypatch)
     depositor = chain[-1]
 
     def request(cents):
-        return request_deposit(user=depositor, amount_cents=cents, network="ethereum",
+        return request_deposit(user=depositor, amount_cents=cents, network="bsc",
                                source_address="0x" + "11" * 20)
 
     for cents in (99_999, 100_001):

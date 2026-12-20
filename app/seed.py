@@ -31,7 +31,7 @@ from .services.investments import credit_due_returns, investment_schedule
 from .services.wallet import (
     admin_confirm_withdrawal,
     demo_confirm_deposit,
-    request_deposit,
+    _record_deposit_request,
     _reserve_withdrawal as reserve_sample_withdrawal,
 )
 from .utils import add_months, utc_today
@@ -83,10 +83,11 @@ DEMO_ACCOUNT_AGES = {
 
 
 def _fund_demo_account(user: User, index: int) -> Transaction:
-    deposit = request_deposit(
+    deposit = _record_deposit_request(
         user=user,
         amount_cents=100_000,
-        network="ethereum",
+        network="bsc",
+        platform_address=None,
         source_address=_demo_eth_address(index),
     )
     return demo_confirm_deposit(user=user, transaction_id=deposit.id)
@@ -201,10 +202,11 @@ def seed_demo() -> bool:
     _backdate_return_postings()
 
     # Seed two requests so the wallet approval workflow is visible immediately.
-    pending_deposit = request_deposit(
+    pending_deposit = _record_deposit_request(
         user=alex,
         amount_cents=100_000,
-        network="ethereum",
+        network="bsc",
+        platform_address=None,
         source_address=_demo_eth_address(120),
     )
     pending_deposit.created_at = datetime.now(timezone.utc) - timedelta(hours=3)
@@ -213,7 +215,7 @@ def seed_demo() -> bool:
     reserve_sample_withdrawal(
         user=alex,
         amount_cents=100_00,
-        network="ethereum",
+        network="bsc",
         destination_address=_demo_eth_address(121),
     )
 
@@ -258,10 +260,11 @@ def _demo_operations_user(tenant: Tenant) -> User | None:
 
 
 def _create_demo_deposit(user: User, *, idempotency_key: str) -> Transaction:
-    transaction = request_deposit(
+    transaction = _record_deposit_request(
         user=user,
         amount_cents=100_000,
-        network="ethereum",
+        network="bsc",
+        platform_address=None,
         source_address=_demo_eth_address(120),
         transaction_id=f"TX-DEMO-{idempotency_key.split(':')[-1].upper()}",
     )
@@ -275,7 +278,7 @@ def _create_demo_withdrawal(user: User, *, idempotency_key: str) -> Transaction:
     transaction = reserve_sample_withdrawal(
         user=user,
         amount_cents=100_00,
-        network="ethereum",
+        network="bsc",
         destination_address=_demo_eth_address(121),
     )
     transaction.idempotency_key = idempotency_key
@@ -321,7 +324,7 @@ def _ensure_demo_paid_withdrawals() -> list[str]:
                     transaction = reserve_sample_withdrawal(
                         user=user,
                         amount_cents=amount_cents,
-                        network="ethereum",
+                        network="bsc",
                         destination_address=_demo_eth_address(200 + slot),
                         idempotency_key=marker,
                     )

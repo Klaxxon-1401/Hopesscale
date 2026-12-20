@@ -86,8 +86,8 @@ class SignupForm(FlaskForm):
         validators=[Length(max=16)],
     )
     accept_terms = BooleanField(
-        "I understand this is a demo, not a real investment service",
-        validators=[DataRequired(message="Please confirm that this is a demo.")],
+        "I understand that projected credits are estimates",
+        validators=[DataRequired(message="Please acknowledge that credits shown in projections are estimates.")],
     )
     submit = SubmitField("Create account")
 
@@ -155,6 +155,7 @@ class DepositForm(FlaskForm):
     )
     network = SelectField(
         "Network",
+        id="deposit_network",
         choices=NETWORK_CHOICES,
         validators=[DataRequired()],
     )
@@ -206,8 +207,8 @@ class WithdrawalForm(FlaskForm):
         validators=[DataRequired(), Length(min=20, max=128)],
     )
     acknowledge = BooleanField(
-        "I understand this is a demo request and no real funds are sent",
-        validators=[DataRequired(message="Please confirm this is a demo request.")],
+        "I confirm the amount and destination address are correct",
+        validators=[DataRequired(message="Please confirm the withdrawal details.")],
     )
     submit = SubmitField("Request withdrawal")
 
@@ -230,8 +231,8 @@ class InvestmentForm(FlaskForm):
         validators=[DataRequired()],
     )
     acknowledge = BooleanField(
-        "I understand this demo position does not buy securities and its returns are examples",
-        validators=[DataRequired(message="Please confirm this is a demo position.")],
+        "I understand that projected credits are estimates",
+        validators=[DataRequired(message="Please acknowledge that credits shown in projections are estimates.")],
     )
     submit = SubmitField("Open position")
 

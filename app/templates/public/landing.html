@@ -1,40 +1,21 @@
 {% extends "layouts/public.html" %}
 {% from "components/ui.html" import icon %}
 
-{% block title %}Finpulse Capital — A clearer signal for structured capital{% endblock %}
-{% block meta_description %}Explore the Finpulse Capital demo for tracking positions, payment dates, balances and invites.{% endblock %}
+{% block title %}Hopesscale · Hope Scaled to Growth{% endblock %}
+{% block meta_description %}See what you’ve invested, track your account activity and follow your growth with Hopesscale.{% endblock %}
 
 {% block content %}
 <section class="hero">
   <div class="hero-gridline" aria-hidden="true"></div>
   <div class="shell hero-grid hero-grid-simple">
     <div class="hero-copy">
-      <span class="eyebrow reveal"><span class="eyebrow-line"></span> Private beta · Series 01</span>
-      <h1 class="hero-title reveal" data-reveal-delay="1">Capital with a<br><em>clearer signal.</em></h1>
-      <p class="hero-lede reveal" data-reveal-delay="2">Track positions, payments and invites in one place. Take a look around.</p>
+      <span class="eyebrow reveal"><span class="eyebrow-line"></span> Hope · Invest · Trade · Growth</span>
+      <h1 class="hero-title reveal" data-reveal-delay="1">Hope Scaled to <em>Growth</em></h1>
+      <p class="hero-lede reveal" data-reveal-delay="2">See what you’ve invested, follow your balance and know when your next payment is due.</p>
       <div class="hero-actions reveal" data-reveal-delay="3">
         <a class="button button-primary button-large" href="{{ url_for('auth.signup') }}">Open an account {{ icon("arrow-up-right", 17) }}</a>
-        <a class="text-link hero-demo-link" href="{{ url_for('auth.login') }}">Sign in {{ icon("arrow-right", 16) }}</a>
+        <a class="button button-secondary button-large" href="{{ url_for('auth.login') }}">Sign in {{ icon("arrow-right", 16) }}</a>
       </div>
-      <div class="hero-proof reveal" data-reveal-delay="4">
-        <div class="proof-avatars" aria-hidden="true">
-          <span>AM</span><span>MC</span><span>PS</span><span class="proof-more">+5</span>
-        </div>
-        <p><strong>Easy to follow.</strong><br>Clear balances, separate accounts and a full activity record.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="cta-section" id="demo-notes">
-  <div class="shell cta-shell">
-    <div class="cta-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
-    <span class="eyebrow eyebrow-dark"><span class="eyebrow-line"></span> Demo account</span>
-    <h2>Your account,<br><em>all in one place.</em></h2>
-    <p>Check positions, scheduled payments, your balance and your invite network. All figures are examples. This site does not trade or move money.</p>
-    <div class="cta-actions">
-      <a class="button button-dark button-large" href="{{ url_for('auth.signup') }}">Create an account {{ icon("arrow-up-right", 17) }}</a>
-      <a class="button button-ghost-dark button-large" href="{{ url_for('auth.login') }}">Sign in</a>
     </div>
   </div>
 </section>

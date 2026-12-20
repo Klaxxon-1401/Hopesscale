@@ -1,7 +1,7 @@
 {% extends "layouts/app.html" %}
 {% from "components/ui.html" import icon, field, empty_state %}
 
-{% block title %}Portfolio · Finpulse Capital{% endblock %}
+{% block title %}Portfolio · Hopesscale{% endblock %}
 
 {% block app_content %}
 <div class="page-head">
@@ -23,14 +23,14 @@
     <small>{{ summary.active_count }} active position{{ "s" if summary.active_count != 1 }}</small>
   </div>
   <div class="mini-stat">
-    <span>Total demo credits</span>
+    <span>Total credits</span>
     <strong>{{ summary.returns_earned_cents|money }}</strong>
-    <small class="positive-text">Added to demo balance</small>
+    <small class="positive-text">Added to your wallet</small>
   </div>
   <div class="mini-stat">
     <span>Monthly estimate</span>
     <strong>{{ summary.monthly_income_cents|money }}</strong>
-    <small>Demo estimate</small>
+    <small>Projected amount</small>
   </div>
   <div class="mini-stat">
     <span>Invite credits</span>
@@ -67,7 +67,7 @@
 
           <div class="position-metrics">
             <div><span>Account amount</span><strong>{{ investment.principal_cents|money }}</strong><small>{{ investment.principal_cents|money_inr }}</small></div>
-            <div><span>{{ "Account tier" if investment.monthly_return_base_cents is not none else "Demo rate" }}</span><strong>{{ investment.plan_name if investment.monthly_return_base_cents is not none else investment.monthly_rate_percent }}</strong></div>
+            <div><span>{{ "Account tier" if investment.monthly_return_base_cents is not none else "Original rate" }}</span><strong>{{ investment.display_plan_name if investment.monthly_return_base_cents is not none else investment.monthly_rate_percent }}</strong></div>
             <div><span>Monthly return</span><strong class="positive-text">+{{ investment.monthly_return_cents|money }}</strong><small>{{ investment.monthly_return_cents|money_inr }}</small></div>
             <div><span>Ends</span><strong>{{ investment.matures_on|date("%b %Y") }}</strong></div>
           </div>
@@ -84,7 +84,7 @@
 
           {% if investment.status == "active" %}
           <div class="position-schedule">
-            <div class="position-schedule-head"><span>Upcoming payments</span><span>{% if investment.monthly_return_base_cents is not none %}10th and {{ investment.payout_days[1] }}th{% else %}Demo rate · {{ investment.monthly_rate_percent }}{% endif %}</span></div>
+            <div class="position-schedule-head"><span>Upcoming payments</span><span>{% if investment.monthly_return_base_cents is not none %}10th and {{ investment.payout_days[1] }}th{% else %}Original rate · {{ investment.monthly_rate_percent }}{% endif %}</span></div>
             {% for item in schedules[investment.id] %}
               <div class="position-schedule-row">
                 <span class="schedule-dot"></span>
@@ -97,15 +97,6 @@
             {% endfor %}
           </div>
 
-          {% if demo_mode %}
-          <div class="demo-action-row">
-            <div><span class="demo-pip"></span><p><strong>Demo control</strong><br>Add the next scheduled amount now to see how it appears in your history.</p></div>
-            <form method="post" action="{{ url_for('portfolio.simulate_return', investment_id=investment.id) }}" data-confirm="Post the next illustrative distribution to this demo ledger? No live trade or payment will occur.">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="button button-small button-demo" type="submit">{{ icon("refresh", 14) }} Add demo payment</button>
-            </form>
-          </div>
-          {% endif %}
           {% else %}
           <div class="position-complete">
             <span>{{ icon("check", 16) }}</span>
@@ -153,7 +144,7 @@
 
     <section class="rail-note">
       <span>{{ icon("info", 16) }}</span>
-      <p>Rates and payments are examples, not real market returns. <a href="{{ url_for('public.landing') }}#demo-notes">About this demo</a>.</p>
+      <p>Projected credits are estimates. Check Activity for credits already posted.</p>
     </section>
   </aside>
 </div>

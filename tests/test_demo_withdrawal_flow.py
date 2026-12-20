@@ -23,7 +23,7 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     first, second = db.session.scalars(select(Investment).where(
         Investment.user_id == member.id).order_by(Investment.created_at)).all()
     day = date.today().replace(day=window_day)
-    for account, days in [(first, 249), (second, 0)]:
+    for account, days in [(first, 17), (second, 0)]:
         deposit = account.source_deposit
         deposit.details = {**deposit.details, "daily_growth_starts_on": (day - timedelta(days=days)).isoformat()}
     db.session.commit()
@@ -38,16 +38,16 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     next_window = day.replace(day=25) if window_day == 10 else add_months(day.replace(day=10), 1)
     assert next_window.strftime("%b %d, %Y").encode() in wallet.data
     assert b"Requests open today" in wallet.data
-    assert b"$74.70 to unlock" in wallet.data
+    assert b"$70.67 to unlock" in wallet.data
     assert b"available for withdrawal before the fee" in wallet.data
     assert b"Affiliate balance available for withdrawal: $30.00" in wallet.data
     assert b"Scheduled credits to your wallet" in client.get("/dashboard").data
     rows, commissions = withdrawal_sources(member)
-    assert rows[str(first.id)]["daily"] == 7500
+    assert rows[str(first.id)]["daily"] == 7794
     assert commissions == 3000
     available = rows[str(first.id)]["available"]
     form = dict(account_id=str(first.id), amount=f"{available / 100:.2f}",
-                network="ethereum", destination_address="0x" + "cd" * 20,
+                network="bsc", destination_address="0x" + "cd" * 20,
                 acknowledge="y", include_affiliate="y")
     today = day.replace(day=9)
     assert b"Requests closed today" in client.get("/wallet").data

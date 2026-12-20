@@ -1,4 +1,4 @@
-"""Portfolio overview, allocation form and demo return settlement."""
+"""Portfolio overview, allocation form and account notifications."""
 
 from __future__ import annotations
 
@@ -11,11 +11,10 @@ from ..constants import TIERS
 from ..extensions import db, limiter
 from ..forms import InvestmentForm
 from ..models import Investment
-from ..security import demo_only, login_required
+from ..security import login_required
 from ..services.errors import ServiceError
 from ..services.investments import (
     create_investment,
-    demo_simulate_next_return,
     investment_schedule,
     portfolio_summary,
 )
@@ -79,28 +78,9 @@ def invest():
         return redirect(url_for("portfolio.index"))
 
     flash(
-        f"Demo position opened for ${investment.principal_cents / 100:,.2f}.",
+        f"Position opened for ${investment.principal_cents / 100:,.2f}.",
         "success",
     )
-    return redirect(url_for("portfolio.index"))
-
-
-@portfolio_bp.post("/<uuid:investment_id>/simulate-return")
-@login_required
-@demo_only
-@limiter.limit("20 per minute", methods=["POST"])
-def simulate_return(investment_id: uuid.UUID):
-    try:
-        transaction = demo_simulate_next_return(
-            user=g.user, investment_id=investment_id
-        )
-    except ServiceError as exc:
-        flash(exc.message, "error")
-    else:
-        flash(
-            f"Demo distribution credit posted: ${transaction.amount_cents / 100:,.2f}.",
-            "success",
-        )
     return redirect(url_for("portfolio.index"))
 
 
