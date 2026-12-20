@@ -11,12 +11,26 @@
     <div class="hero-copy">
       <span class="eyebrow reveal"><span class="eyebrow-line"></span> Hope · Invest · Trade · Growth</span>
       <h1 class="hero-title reveal" data-reveal-delay="1">Hope Scaled to <em>Growth</em></h1>
-      <p class="hero-lede reveal" data-reveal-delay="2">See what you’ve invested, follow your balance and know when your next payment is due.</p>
+      <p class="hero-lede reveal" data-reveal-delay="2">Follow your investments from the first verified deposit through each scheduled credit.</p>
       <div class="hero-actions reveal" data-reveal-delay="3">
         <a class="button button-primary button-large" href="{{ url_for('auth.signup') }}">Open an account {{ icon("arrow-up-right", 17) }}</a>
         <a class="button button-secondary button-large" href="{{ url_for('auth.login') }}">Sign in {{ icon("arrow-right", 16) }}</a>
       </div>
     </div>
+    <ul class="hero-features reveal" data-reveal-delay="4" aria-label="What you can do with Hopesscale">
+      <li>
+        <span class="hero-feature-icon">{{ icon("layers", 21) }}</span>
+        <div><h2>Manage your accounts</h2><p>Each verified deposit opens a separate account with its own payment schedule.</p></div>
+      </li>
+      <li>
+        <span class="hero-feature-icon">{{ icon("wallet", 21) }}</span>
+        <div><h2>Track your wallet</h2><p>See posted credits, pending requests, and the balance available for withdrawal.</p></div>
+      </li>
+      <li>
+        <span class="hero-feature-icon">{{ icon("users", 21) }}</span>
+        <div><h2>Follow your referrals</h2><p>See who joined through your invite and review commissions by level.</p></div>
+      </li>
+    </ul>
   </div>
 </section>
 {% endblock %}

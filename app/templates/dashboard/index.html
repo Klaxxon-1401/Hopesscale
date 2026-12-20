@@ -144,13 +144,13 @@
           <span>$0</span>
         </div>
         <div class="chart-canvas">
-          <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-labelledby="chartTitle chartDesc">
+          <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-labelledby="chartTitle chartDesc">
             <title id="chartTitle">Illustrative monthly distributions across the next twelve months</title>
             <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly distribution is {{ summary.monthly_income_cents|money }}.</desc>
             <defs>
               <linearGradient id="dashboardFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#FFD600" stop-opacity=".2"/>
-                <stop offset="100%" stop-color="#FFD600" stop-opacity="0"/>
+                <stop offset="0%" stop-opacity=".2"/>
+                <stop offset="100%" stop-opacity="0"/>
               </linearGradient>
             </defs>
             <g class="chart-gridlines">
@@ -159,9 +159,9 @@
               <line x1="16" y1="{{ chart.baseline }}" x2="{{ chart.width - 16 }}" y2="{{ chart.baseline }}"/>
             </g>
             <polygon points="{{ chart.area }}" fill="url(#dashboardFill)"/>
-            <polyline points="{{ chart.line }}" fill="none" stroke="#FFD600" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <polyline class="dashboard-chart-line" points="{{ chart.line }}" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
           </svg>
-          <div class="chart-month-row" aria-hidden="true">
+          <div class="dashboard-chart-months" aria-hidden="true">
             {% for label in chart_labels %}<span>{{ label }}</span>{% endfor %}
           </div>
           {% if summary.monthly_income_cents == 0 %}

@@ -56,7 +56,7 @@
         <article class="position-card{% if investment.status != 'active' %} is-matured{% endif %}">
           <div class="position-head">
             <div class="position-identity">
-              <span class="position-mark position-mark-gold">F</span>
+              <span class="position-mark position-mark-gold">{{ icon("layers", 18) }}</span>
               <div>
                 <h3>Position</h3>
               <span class="position-ref">Account ID {{ investment.id|string|upper }} · {{ investment.term_months }} months</span>

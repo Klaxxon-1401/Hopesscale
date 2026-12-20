@@ -40,24 +40,19 @@
   <div class="shell footer-grid">
     <div class="footer-brand">
       {{ logo() }}
-      <p>Follow your investments and account growth.</p>
     </div>
     <div class="footer-col">
       <h2>Your account</h2>
-      <a href="{{ url_for('portfolio.index') if current_user else url_for('auth.login') }}">Positions</a>
-      <a href="{{ url_for('wallet.index') if current_user else url_for('auth.login') }}">Wallet</a>
-      <a href="{{ url_for('referrals.index') if current_user else url_for('auth.login') }}">Invites</a>
-    </div>
-    <div class="footer-col">
-      <h2>Account</h2>
-      {% if current_user %}
+      {% if current_user and current_user.role == 'admin' %}
+        <a href="{{ url_for('admin.dashboard') }}">Wallet review</a>
+        <a href="{{ url_for('admin.users') }}">Users</a>
+      {% elif current_user %}
         <a href="{{ url_for('dashboard.index') }}">Dashboard</a>
         <a href="{{ url_for('wallet.index') }}">Wallet</a>
-        <a href="{{ url_for('referrals.index') }}">Invites</a>
+        <a href="{{ url_for('referrals.index') }}">Referrals</a>
       {% else %}
         <a href="{{ url_for('auth.login') }}">Sign in</a>
         <a href="{{ url_for('auth.signup') }}">Create account</a>
-        <a href="mailto:{{ support_email }}">Contact desk</a>
       {% endif %}
     </div>
     <div class="footer-col footer-note">

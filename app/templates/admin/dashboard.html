@@ -67,7 +67,7 @@
             <td><span class="reference">{{ tx.reference }}</span></td>
             <td>
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
-              <br><small style="color: var(--faint);">{{ tx.user.email }}</small>
+              <br><small class="admin-table-detail">{{ tx.user.email }}</small>
             </td>
             <td>
               <span class="amount positive">${{ "{:,.2f}".format(tx.amount_cents / 100) }}</span>
@@ -79,19 +79,19 @@
               {% if tx.details.get("platform_address") %}<small class="admin-receiving-address">Receiving address <code>{{ tx.details.platform_address }}</code></small>{% endif %}
             </td>
             <td>
-              <code style="font-size: var(--text-xs); color: var(--muted);">{{ tx.details.source_address|default("—") }}</code>
+              <code class="admin-table-detail">{{ tx.details.source_address|default("—") }}</code>
               {% if tx.details.get("user_transaction_id") %}
               <p class="admin-tx-id">User TX: {{ tx.details.user_transaction_id }}</p>
               {% endif %}
             </td>
             <td>
               {% if tx.external_reference %}
-              <code style="font-size: var(--text-xs); color: var(--gold);">{{ tx.external_reference }}</code>
+              <code class="admin-table-reference">{{ tx.external_reference }}</code>
               {% else %}
-              <span style="color: var(--faint); font-size: var(--text-xs);">—</span>
+              <span class="admin-table-detail">—</span>
               {% endif %}
             </td>
-            <td style="font-size: var(--text-xs); color: var(--muted);">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td class="admin-table-detail">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
             <td>
               <div class="withdrawal-actions">
                 <form method="post" action="{{ url_for('admin.approve_deposit', transaction_id=tx.id) }}">
@@ -112,13 +112,13 @@
     {% else %}
     <div class="empty-state">
       {{ icon("inbox", 32) }}
-      <p style="margin-top: var(--space-md);">No pending deposits.</p>
+      <p class="admin-empty-copy">No pending deposits.</p>
     </div>
     {% endif %}
   </section>
 
   <!-- Pending Withdrawals -->
-  <section class="section-card" style="margin-top: var(--space-xl);">
+  <section class="section-card">
     <div class="section-head">
       <h3>{{ icon("upload", 18) }} Pending withdrawals</h3>
       <span class="section-count">{{ pending_withdrawals|length }} request{% if pending_withdrawals|length != 1 %}s{% endif %}</span>
@@ -145,7 +145,7 @@
             <td><span class="reference">{{ tx.reference }}</span></td>
             <td>
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
-              <br><small style="color: var(--faint);">{{ tx.user.email }}</small>
+              <br><small class="admin-table-detail">{{ tx.user.email }}</small>
             </td>
             <td><span class="amount negative">${{ "{:,.2f}".format(tx.details.get("requested_net_cents", tx.amount_cents) / 100) }}</span></td>
             <td>${{ "{:,.2f}".format(tx.details.get("service_fee_cents", 0) / 100) }}</td>
@@ -157,12 +157,12 @@
             </td>
             <td><span class="network-badge">{{ networks.get(tx.details.network, tx.details.network|default("—")|title) }}</span></td>
             <td>
-              <code style="font-size: var(--text-xs); color: var(--muted);">{{ tx.details.destination_address|default("—") }}</code>
+              <code class="admin-table-detail">{{ tx.details.destination_address|default("—") }}</code>
             </td>
-            <td style="font-size: var(--text-xs); color: var(--muted);">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td class="admin-table-detail">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
             <td>
               <div class="withdrawal-actions">
-                <form method="post" action="{{ url_for('admin.approve_withdrawal', transaction_id=tx.id) }}" style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
+                <form method="post" action="{{ url_for('admin.approve_withdrawal', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input
                     type="text"
@@ -188,7 +188,7 @@
     {% else %}
     <div class="empty-state">
       {{ icon("inbox", 32) }}
-      <p style="margin-top: var(--space-md);">No pending withdrawals.</p>
+      <p class="admin-empty-copy">No pending withdrawals.</p>
     </div>
     {% endif %}
   </section>

@@ -44,7 +44,7 @@
             <td>
               <strong>{{ user.full_name }}</strong>
               {% if user.referral_code %}
-              <br><code style="font-size: var(--text-xs); color: var(--faint);">{{ user.referral_code }}</code>
+              <br><code class="admin-table-detail">{{ user.referral_code }}</code>
               {% endif %}
             </td>
             <td><code class="member-id-admin">{{ user.id|string|upper }}</code></td>
@@ -59,19 +59,19 @@
               {% if available_cents is not none %}
               <span class="amount positive">${{ "{:,.2f}".format(available_cents / 100) }}</span>
               {% else %}
-              <span style="color: var(--faint);">—</span>
+              <span class="admin-table-detail">—</span>
               {% endif %}
             </td>
             <td>
               {% if pending_cents is not none and pending_cents > 0 %}
               <span class="amount negative">${{ "{:,.2f}".format(pending_cents / 100) }}</span>
               {% else %}
-              <span style="color: var(--faint);">$0.00</span>
+              <span class="admin-table-detail">$0.00</span>
               {% endif %}
             </td>
             <td>{{ withdrawal_counts.get(user.id, {}).get("paid", 0) }}</td>
             <td>{{ withdrawal_counts.get(user.id, {}).get("pending", 0) }}</td>
-            <td style="font-size: var(--text-xs); color: var(--muted);">{{ user.created_at.strftime("%Y-%m-%d") }}</td>
+            <td class="admin-table-detail">{{ user.created_at.strftime("%Y-%m-%d") }}</td>
             <td><a class="button button-secondary button-sm" href="{{ url_for('admin.edit_user', user_id=user.id) }}">Edit</a></td>
           </tr>
           {% endfor %}
@@ -105,7 +105,7 @@
     {% else %}
     <div class="empty-state">
       {{ icon("users", 32) }}
-      <p style="margin-top: var(--space-md);">No users found.</p>
+      <p class="admin-empty-copy">No users found.</p>
     </div>
     {% endif %}
   </div>
