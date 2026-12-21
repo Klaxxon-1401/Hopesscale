@@ -56,7 +56,7 @@
         <div class="user-card-copy">
           <strong>{{ current_user.full_name }}</strong>
           <span>{{ 'Administrator' if current_user.role == 'admin' else 'Member' }}</span>
-          <small class="member-id" title="Full unique member ID">ID {{ current_user.id|string|upper }}</small>
+          <small class="member-id" title="Unique ID and referral ID">ID {{ current_user.referral_code }}</small>
         </div>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

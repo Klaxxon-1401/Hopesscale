@@ -58,15 +58,13 @@
       <div class="commission-table" role="table" aria-label="Commission rates and earnings by level">
         <div class="commission-row commission-head" role="row">
           <span role="columnheader">Level</span>
-          <span role="columnheader">Who invited them</span>
           <span role="columnheader">Rate</span>
           <span role="columnheader">People</span>
           <span role="columnheader">Referral credits</span>
         </div>
         {% for level in overview.by_level %}
         <div class="commission-row" role="row">
-          <span class="commission-level" role="cell"><i>L{{ level.level }}</i></span>
-          <span role="cell">{{ ["Direct invite", "Their invite", "Third degree", "Fourth degree", "Fifth degree"][loop.index0] }}</span>
+          <span class="commission-level" role="cell"><i>Level {{ level.level }}</i></span>
           <span class="commission-rate" role="cell">{{ level.rate_percent }}</span>
           <span role="cell">{{ level.members }}</span>
           <span class="commission-earned" role="cell">{{ level.earnings_cents|money }}</span>

@@ -132,9 +132,9 @@ class AdminUserForm(FlaskForm):
         validators=[DataRequired()],
     )
     referral_code = StringField(
-        "Referral code",
+        "Unique ID / referral ID",
         filters=[lambda value: normalize_referral_code(_strip(value))],
-        validators=[Optional(), Length(min=4, max=16)],
+        validators=[DataRequired(), Length(min=4, max=16)],
     )
     new_password = PasswordField(
         "Set a new password",
@@ -142,7 +142,7 @@ class AdminUserForm(FlaskForm):
     )
 
     def validate_referral_code(self, field) -> None:
-        if field.data and not is_valid_referral_code(field.data):
+        if not is_valid_referral_code(field.data):
             raise ValidationError("Use 4–16 letters or numbers.")
 
 

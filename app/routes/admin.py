@@ -5,13 +5,21 @@ from __future__ import annotations
 import uuid
 
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
-from sqlalchemy import select, func
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..constants import TIERS
 from ..forms import AdminUserForm
-from ..models import Investment, Transaction, User, Wallet
+from ..models import (
+    DepositReferralCommission,
+    Investment,
+    Referral,
+    ReferralCommission,
+    Transaction,
+    User,
+    Wallet,
+)
 from ..security import admin_required
 from ..services.errors import ServiceError
 from ..services.payout_forecast import build_payout_forecast
@@ -181,6 +189,7 @@ def users():
         user_id: {"paid": 0, "pending": 0}
         for user_id in user_ids
     }
+    pending_deposit_counts = {user_id: 0 for user_id in user_ids}
     account_counts = {user_id: 0 for user_id in user_ids}
     if user_ids:
         count_rows = db.session.execute(
@@ -195,6 +204,16 @@ def users():
         for user_id, status, count in count_rows:
             withdrawal_counts[user_id]["paid" if status == "completed" else "pending"] = int(count)
         for user_id, count in db.session.execute(
+            select(Transaction.user_id, func.count(Transaction.id))
+            .where(
+                Transaction.user_id.in_(user_ids),
+                Transaction.kind == "deposit",
+                Transaction.status == "pending",
+            )
+            .group_by(Transaction.user_id)
+        ).all():
+            pending_deposit_counts[user_id] = int(count)
+        for user_id, count in db.session.execute(
             select(Investment.user_id, func.count(Investment.id))
             .where(
                 Investment.user_id.in_(user_ids),
@@ -208,6 +227,7 @@ def users():
         "admin/users.html",
         users=users_with_wallets,
         withdrawal_counts=withdrawal_counts,
+        pending_deposit_counts=pending_deposit_counts,
         account_counts=account_counts,
         page=page,
         per_page=per_page,
@@ -215,6 +235,69 @@ def users():
         total_pages=(total + per_page - 1) // per_page,
         active_page="admin_users",
     )
+
+
+@admin_bp.post("/users/<uuid:user_id>/delete")
+@admin_required
+def delete_user(user_id: uuid.UUID):
+    """Permanently remove a user's profile and its directly owned records."""
+    user = db.session.get(User, user_id)
+    if user is None:
+        flash("User not found.", "error")
+        return redirect(url_for("admin.users"))
+
+    if user.role == "admin" and user.status == "active":
+        active_admins = db.session.scalar(
+            select(func.count(User.id)).where(
+                User.role == "admin", User.status == "active"
+            )
+        ) or 0
+        if active_admins <= 1:
+            flash("The last active administrator cannot be deleted.", "error")
+            return redirect(url_for("admin.users"))
+
+    user_id = user.id
+    user_name = user.full_name
+    transaction_ids = select(Transaction.id).where(Transaction.user_id == user_id)
+    investment_ids = select(Investment.id).where(Investment.user_id == user_id)
+    try:
+        db.session.execute(
+            delete(ReferralCommission).where(
+                or_(
+                    ReferralCommission.beneficiary_id == user_id,
+                    ReferralCommission.source_user_id == user_id,
+                    ReferralCommission.investment_id.in_(investment_ids),
+                    ReferralCommission.transaction_id.in_(transaction_ids),
+                )
+            )
+        )
+        db.session.execute(
+            delete(DepositReferralCommission).where(
+                or_(
+                    DepositReferralCommission.beneficiary_id == user_id,
+                    DepositReferralCommission.source_user_id == user_id,
+                    DepositReferralCommission.deposit_id.in_(transaction_ids),
+                    DepositReferralCommission.transaction_id.in_(transaction_ids),
+                )
+            )
+        )
+        db.session.execute(
+            delete(Referral).where(
+                or_(Referral.referrer_id == user_id, Referral.referred_user_id == user_id)
+            )
+        )
+        db.session.execute(delete(Investment).where(Investment.user_id == user_id))
+        db.session.execute(delete(Transaction).where(Transaction.user_id == user_id))
+        db.session.delete(user)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("admin_user_delete_failed user_id=%s", user_id)
+        flash("The user could not be deleted because related records could not be removed.", "error")
+        return redirect(url_for("admin.users"))
+
+    flash(f"Deleted {user_name} and their account records.", "success")
+    return redirect(url_for("admin.users"))
 
 
 @admin_bp.route("/users/<uuid:user_id>/edit", methods=["GET", "POST"])

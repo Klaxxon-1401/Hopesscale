@@ -25,11 +25,11 @@
 
 <div class="kpi-grid">
   <article class="kpi-card kpi-card-lead">
-    <div class="kpi-head"><span>Account total</span><span class="kpi-icon">{{ icon("chart", 18) }}</span></div>
-    <strong class="kpi-value">{{ total_portfolio_value|money }}</strong>
+    <div class="kpi-head"><span>Deposit Amount</span><span class="kpi-icon">{{ icon("chart", 18) }}</span></div>
+    <strong class="kpi-value">{{ deposit_amount_cents|money }}</strong>
     <div class="kpi-foot">
-      <span><i class="status-dot"></i> Balance + active accounts</span>
-      <span class="kpi-caption">{{ summary.active_count }} active</span>
+      <span><i class="status-dot"></i> Verified deposits</span>
+      <span class="kpi-caption">{{ verified_deposit_count }} deposits</span>
     </div>
     <div class="kpi-signal" aria-hidden="true">
       <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
@@ -37,13 +37,21 @@
   </article>
 
   <article class="kpi-card">
-    <div class="kpi-head"><span>Position balance</span><span class="kpi-icon">{{ icon("layers", 18) }}</span></div>
-    <strong class="kpi-value">{{ summary.active_principal_cents|money }}</strong>
+    <div class="kpi-head"><span>Daily Addition</span><span class="kpi-icon">{{ icon("layers", 18) }}</span></div>
+    <strong class="kpi-value">{{ daily_credit_cents|money }}</strong>
     <div class="kpi-foot">
-      <span>{{ "%.1f"|format((summary.active_principal_cents / total_portfolio_value * 100) if total_portfolio_value else 0) }}% of account total</span>
-      <span class="kpi-caption">{{ summary.active_count }} accounts</span>
+      <span>{{ daily_rate_cents|money }} per verified deposit</span>
+      <span class="kpi-caption">per day</span>
     </div>
-    <progress class="kpi-progress" max="100" value="{{ (summary.active_principal_cents / total_portfolio_value * 100) if total_portfolio_value else 0 }}">Deployed capital</progress>
+  </article>
+
+  <article class="kpi-card kpi-card-accent">
+    <div class="kpi-head"><span>Credit from Withdrawls</span><span class="kpi-icon">{{ icon("send", 18) }}</span></div>
+    <strong class="kpi-value">{{ withdrawal_credit_cents|money }}</strong>
+    <div class="kpi-foot">
+      <span>{{ completed_withdrawal_count }} completed withdrawals</span>
+      <a class="kpi-link" href="{{ url_for('wallet.index') }}">View wallet {{ icon("arrow-up-right", 13) }}</a>
+    </div>
   </article>
 
   <article class="kpi-card">
@@ -56,20 +64,6 @@
     <div class="kpi-mini-rows">
       <span>Daily wallet credit</span><b>{{ daily_credit_cents|money }}</b>
       <span>Per verified deposit</span><b>{{ daily_rate_cents|money }}/day</b>
-    </div>
-  </article>
-
-  <article class="kpi-card kpi-card-accent">
-    <div class="kpi-head"><span>Credits from invites</span><span class="kpi-icon">{{ icon("users", 18) }}</span></div>
-    <strong class="kpi-value">{{ referral.total_earned_cents|money }}</strong>
-    <div class="kpi-foot">
-      <span>{{ referral.downline_count }} people in your invite network</span>
-      <a class="kpi-link" href="{{ url_for('referrals.index') }}">View network {{ icon("arrow-up-right", 13) }}</a>
-    </div>
-    <div class="kpi-levels" aria-hidden="true">
-      {% for level in referral.by_level %}
-        <span title="Level {{ level.level }}: {{ level.members }} members"></span>
-      {% endfor %}
     </div>
   </article>
 </div>

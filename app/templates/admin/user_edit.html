@@ -87,7 +87,7 @@
     </p>
 
     <div class="admin-payout-table-section">
-      <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Member ID</span><h3>{{ user.id|string|upper }}</h3></div><span class="panel-count">{{ tier_accounts|length }} accounts</span></div>
+      <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Unique ID / referral ID</span><h3>{{ user.referral_code }}</h3></div><span class="panel-count">{{ tier_accounts|length }} deposit accounts</span></div>
       {% if tier_accounts %}
       <div class="table-wrap payout-forecast-table-wrap">
         <table class="data-table payout-forecast-table">

@@ -10,7 +10,7 @@
       <div><span>Monthly return</span><strong>{{ account_notice.monthly_return_cents|money }} <small>{{ account_notice.monthly_return_cents|money_inr }}</small></strong></div>
       <div><span>Next payout</span><strong>{{ account_notice.next_credit_on|date("%b %d, %Y") }}</strong></div>
     </div>
-    <p class="account-created-footnote">Your member ID: <code>{{ current_user.id|string|upper }}</code></p>
+    <p class="account-created-footnote">Your member ID: <code>{{ current_user.referral_code }}</code></p>
     <form method="post" action="{{ url_for('portfolio.dismiss_account_notice', investment_id=account_notice.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="button button-primary button-full" type="submit">View my accounts</button>
