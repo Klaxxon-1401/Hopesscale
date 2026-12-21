@@ -23,8 +23,9 @@ real money.
   and tier-specific five-level referral commissions paid when deposits are
   verified. INR figures display with
   USD equivalents using the plan sheet's ₹105/$ reference.
-- Every user has a stable UUID member ID and can own any number of accounts.
-  Each verified deposit opens one account with its own UUID, tier snapshot,
+- Every user has a short member/referral ID and can own any number of accounts.
+  Each verified deposit opens one account with its own unique short account ID,
+  tier snapshot,
   amount and payout schedule. Affiliate credits from that deposit go to the
   referrer's wallet.
 - Verified deposits also accrue $4.33 per deposit per day. Withdrawals include
@@ -48,7 +49,7 @@ After seeding, sign in with:
 
 | Account | Role | Email | Password |
 | --- | --- | --- | --- |
-| Admin User | Administrator | `admin@sigma.demo` | `SigmaDemo!2026` |
+| Admin User | Administrator | `admin@hopesscale.com` | `SigmaDemo!2026` |
 | Alex Morgan | Workspace owner | `alex@sigma.demo` | `SigmaDemo!2026` |
 | Maya Chen | Investor · direct invite | `maya@sigma.demo` | `SigmaDemo!2026` |
 | Jonas Reed | Investor · direct invite to Maya | `jonas@sigma.demo` | `SigmaDemo!2026` |
@@ -77,8 +78,7 @@ monthly). The ledger uses the fixed ₹105 per dollar conversion and splits the
 rounded monthly USD amount across the two installments. Previously funded
 accounts keep their recorded amounts, term and schedule.
 
-Each deposit must be exactly $1,000 (₹105,000). Verification opens one account, credits the spot bonus to the wallet and triggers five-level affiliate credits. The account UUID links the deposit, schedule,
-admin record and user notification. An account opening modal appears on the
+Each deposit must be exactly $1,000 (₹105,000). Verification opens one account, credits the spot bonus to the wallet and triggers five-level affiliate credits. The account's internal database ID links the deposit, schedule, admin record and user notification. An account opening modal appears on the
 user's next page load and is polled while they are signed in.
 
 ### Deposit receiving addresses

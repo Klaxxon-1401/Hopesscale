@@ -98,7 +98,7 @@ def approve_deposit(transaction_id: uuid.UUID):
         bonus_bps = TIERS[transaction.user.tier_code].spot_bonus_bps
         bonus_cents = basis_points(transaction.amount_cents, bonus_bps)
         flash(
-            f"Deposit {transaction.reference} approved. Account {str(transaction.investment_id).upper()} opened for {transaction.user.full_name}; a ${bonus_cents / 100:,.2f} spot bonus was added to their wallet.",
+            f"Deposit {transaction.reference} approved. Account {db.session.get(Investment, transaction.investment_id).account_code} opened for {transaction.user.full_name}; a ${bonus_cents / 100:,.2f} spot bonus was added to their wallet.",
             "success",
         )
     return redirect(url_for("admin.dashboard"))

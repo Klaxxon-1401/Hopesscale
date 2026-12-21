@@ -7,12 +7,13 @@ from datetime import datetime
 import click
 from flask import current_app
 from flask.cli import with_appcontext
-from sqlalchemy import delete, inspect, select
+from sqlalchemy import delete, inspect, select, text
 
 from .extensions import db
 from .models import (
     DepositReferralCommission, Investment, Referral, ReferralCommission, Tenant, Transaction, User, Wallet,
 )
+from .models.investment import generate_account_code
 from .seed import (
     create_demo_operations,
     ensure_demo_accounts,
@@ -21,6 +22,7 @@ from .seed import (
     seed_demo,
 )
 from .services.investments import credit_due_returns
+from .utils import normalize_email
 
 
 
@@ -68,6 +70,30 @@ def wipe_test_users_command(admin_email: str, confirm: str) -> None:
         f"Removed all non-admin users and platform activity. Preserved {admin_email}, "
         "the admin wallet, and the admin tenant."
     )
+
+
+@click.command("change-admin-email")
+@click.option("--current-email", required=True, help="Current admin sign-in email.")
+@click.option("--new-email", required=True, help="New admin sign-in email.")
+@click.option("--confirm", required=True, help="Must exactly match the new email.")
+@with_appcontext
+def change_admin_email_command(current_email: str, new_email: str, confirm: str) -> None:
+    """Change one admin's sign-in email without changing its password."""
+    current_email = normalize_email(current_email)
+    new_email = normalize_email(new_email)
+    if not current_email or not new_email or new_email != normalize_email(confirm):
+        raise click.ClickException("--confirm must exactly match --new-email.")
+    admin = db.session.scalar(
+        select(User).where(User.email == current_email, User.role == "admin")
+    )
+    if admin is None:
+        raise click.ClickException("The current admin account was not found.")
+    existing = db.session.scalar(select(User.id).where(User.email == new_email))
+    if existing and existing != admin.id:
+        raise click.ClickException("The new email is already used by another account.")
+    admin.email = new_email
+    db.session.commit()
+    click.echo(f"Admin sign-in email changed to {new_email}. Password unchanged.")
 
 @click.command("init-db")
 @click.option("--seed", is_flag=True, help="Create the fictional Meridian Circle demo workspace.")
@@ -223,10 +249,43 @@ def ensure_tier_columns() -> None:
                 connection.exec_driver_sql(
                     "ALTER TABLE investments ADD COLUMN installments_credited INTEGER NOT NULL DEFAULT 0"
                 )
+            if "account_code" not in investment_columns:
+                connection.exec_driver_sql(
+                    "ALTER TABLE investments ADD COLUMN account_code VARCHAR(16)"
+                )
+
+            rows = connection.execute(
+                text("SELECT id FROM investments WHERE account_code IS NULL OR account_code = ''")
+            ).fetchall()
+            used_codes = set(
+                connection.execute(
+                    text(
+                        "SELECT account_code FROM investments "
+                        "WHERE account_code IS NOT NULL AND account_code != ''"
+                    )
+                ).scalars()
+            )
+            for (investment_id,) in rows:
+                code = generate_account_code()
+                while code in used_codes:
+                    code = generate_account_code()
+                used_codes.add(code)
+                connection.execute(
+                    text(
+                        "UPDATE investments SET account_code = :code "
+                        "WHERE id = :investment_id"
+                    ),
+                    {"code": code, "investment_id": investment_id},
+                )
+            connection.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_investments_account_code "
+                "ON investments (account_code)"
+            )
 
 
 def register_cli(app) -> None:
     app.cli.add_command(wipe_test_users_command)
+    app.cli.add_command(change_admin_email_command)
     app.cli.add_command(init_db_command)
     app.cli.add_command(seed_demo_command)
     app.cli.add_command(ensure_demo_command)

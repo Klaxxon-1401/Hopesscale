@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import date
 from typing import TYPE_CHECKING
@@ -22,6 +23,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..constants import TIERS
 from .base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+ACCOUNT_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def generate_account_code() -> str:
+    """Return a short, non-ambiguous account identifier for people to read."""
+    return "AC-" + "".join(secrets.choice(ACCOUNT_CODE_ALPHABET) for _ in range(8))
+
 
 if TYPE_CHECKING:  # pragma: no cover
     from .transaction import Transaction
@@ -53,6 +62,7 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         Index("ix_investments_tenant_user", "tenant_id", "user_id"),
         Index("ix_investments_tenant_next_credit", "tenant_id", "next_credit_on"),
+        Index("uq_investments_account_code", "account_code", unique=True),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -72,6 +82,9 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("transactions.id", ondelete="RESTRICT"),
         nullable=True,
         unique=True,
+    )
+    account_code: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=generate_account_code
     )
     notice_seen: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False

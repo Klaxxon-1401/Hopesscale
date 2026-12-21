@@ -93,7 +93,7 @@
         <table class="data-table payout-forecast-table">
           <thead><tr><th>Account ID</th><th>Deposit</th><th>Tier</th><th>Amount</th><th>Monthly return</th><th>Next payout</th><th>Status</th></tr></thead>
           <tbody>{% for account in tier_accounts %}<tr>
-            <td><code class="member-id-admin">{{ account.id|string|upper }}</code></td>
+            <td><code class="member-id-admin">{{ account.account_code }}</code></td>
             <td>{{ account.source_deposit.reference }}</td>
             <td>{{ account.display_plan_name }}</td>
             <td class="cell-amount">{{ account.principal_cents|money }}</td>

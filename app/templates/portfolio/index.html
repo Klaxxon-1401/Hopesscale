@@ -59,7 +59,7 @@
               <span class="position-mark position-mark-gold">{{ icon("layers", 18) }}</span>
               <div>
                 <h3>Position</h3>
-              <span class="position-ref">Account ID {{ investment.id|string|upper }} · {{ investment.term_months }} months</span>
+              <span class="position-ref">Account ID {{ investment.account_code }} · {{ investment.term_months }} months</span>
               </div>
             </div>
             <span class="status-badge status-{{ 'active' if investment.status == 'active' else 'matured' }}"><span></span>{{ investment.status|capitalize }}</span>

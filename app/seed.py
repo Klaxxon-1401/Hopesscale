@@ -37,7 +37,7 @@ from .services.wallet import (
 from .utils import add_months, utc_today
 
 DEMO_PEOPLE = (
-    ("Admin User", "admin@sigma.demo", None, "admin"),
+    ("Admin User", "admin@hopesscale.com", None, "admin"),
     ("Alex Morgan", "alex@sigma.demo", None, ""),
     ("Maya Chen", "maya@sigma.demo", "alex@sigma.demo", "meridian"),
     ("Jonas Reed", "jonas@sigma.demo", "maya@sigma.demo", "foundation"),
@@ -61,7 +61,7 @@ LEGACY_DEMO_MEMBER_EMAILS = (
 # before the person they invited, and every member joined before their first
 # backdated position opened.
 DEMO_JOINED_MONTHS_AGO = {
-    "admin@sigma.demo": 12,
+    "admin@hopesscale.com": 12,
     "alex@sigma.demo": 12,
     "maya@sigma.demo": 10,
     "jonas@sigma.demo": 9,
@@ -478,7 +478,7 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
 
     newly_created: list[str] = []
     for name, email, referred_by_email, seed_role in DEMO_PEOPLE:
-        if preserve_admin and email == "admin@sigma.demo":
+        if preserve_admin and email == "admin@hopesscale.com":
             continue
         user = db.session.scalar(select(User).where(User.email == email))
 
@@ -592,7 +592,7 @@ def reset_demo_members() -> dict[str, list[str]]:
         db.session.scalars(
             select(User).where(
                 User.email.in_(LEGACY_DEMO_MEMBER_EMAILS),
-                User.email != "admin@sigma.demo",
+                User.email != "admin@hopesscale.com",
                 User.role != "admin",
             )
         ).all()

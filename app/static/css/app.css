@@ -2550,7 +2550,7 @@ code {
 
 .auth-shell {
   display: grid;
-  grid-template-columns: minmax(380px, 0.72fr) minmax(0, 1.28fr);
+  grid-template-columns: minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -2827,6 +2827,7 @@ code {
   width: 100%;
   max-width: 440px;
   padding: var(--space-2xl) 0;
+  margin-inline: auto;
 }
 
 .auth-signup-page .auth-shell { grid-template-columns: 1fr; }

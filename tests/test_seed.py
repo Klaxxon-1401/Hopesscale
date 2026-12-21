@@ -14,7 +14,7 @@ from app.models import Transaction, User, Wallet
 from app.seed import DEMO_PEOPLE, ensure_demo_accounts, seed_demo
 from app.services.auth import authenticate_user
 
-ADMIN_EMAIL = "admin@sigma.demo"
+ADMIN_EMAIL = "admin@hopesscale.com"
 
 
 def _delete_admin() -> None:
