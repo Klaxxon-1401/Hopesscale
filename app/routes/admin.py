@@ -81,7 +81,8 @@ def approve_deposit(transaction_id: uuid.UUID):
     """Confirm external receipt and credit the user's wallet."""
     try:
         transaction = admin_confirm_deposit(
-            transaction_id=transaction_id, admin_email=g.user.email
+            transaction_id=transaction_id, admin_email=g.user.email,
+            external_tx_id=request.form.get("external_transaction_id", ""),
         )
     except ServiceError as exc:
         flash(exc.message, "error")

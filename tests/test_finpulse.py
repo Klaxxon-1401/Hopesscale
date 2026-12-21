@@ -21,13 +21,13 @@ def test_verified_deposit_pays_single_plan_and_all_five_levels(app, monkeypatch)
 
     def request(cents):
         return request_deposit(user=depositor, amount_cents=cents, network="bsc",
-                               source_address="0x" + "11" * 20)
+                               transaction_id="transfer123", source_address="0x" + "11" * 20)
 
     for cents in (99_999, 100_001):
         with pytest.raises(ServiceError, match="exactly"):
             request(cents)
     deposit = request(100_000)
-    admin_confirm_deposit(transaction_id=deposit.id, admin_email="admin@example.com")
+    admin_confirm_deposit(transaction_id=deposit.id, admin_email="admin@example.com", external_tx_id="transfer123")
     assert [user.wallet.available_balance_cents for user in chain] == [
         250, 250, 500, 1000, 3000, 5000
     ]

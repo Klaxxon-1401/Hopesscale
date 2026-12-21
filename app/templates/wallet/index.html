@@ -81,12 +81,13 @@
           {% set address = deposit_addresses.get(code) %}
           <div data-deposit-network="{{ code }}" data-address-available="{{ 'true' if address else 'false' }}"{% if deposit_form.network.data != code %} hidden{% endif %}>
             {% if address %}
-            <p class="field-label">USDT receiving address · {{ name }}</p>
+            <p class="field-label">Send your USDT deposit to this address</p>
+            <p>{{ name }}{% if code == 'bsc' %} (BEP20){% endif %}</p>
             <div class="address-row">
               <code>{{ address }}</code>
               <button type="button" class="copy-button" data-copy="{{ address }}" aria-label="Copy {{ name }} address">{{ icon("copy", 15) }}</button>
             </div>
-            <p class="field-hint">Send USDT using {{ name }}. After sending, submit the details below for review.</p>
+            <p class="field-hint">After sending your deposit, enter your sending wallet address below and submit the request for review.</p>
             {% else %}
             <p class="panel-note">Deposits on {{ name }} are currently unavailable.</p>
             {% endif %}
@@ -96,7 +97,7 @@
 
         {{ field(deposit_form.source_address, label="Your sending address", autocomplete="off", hint="Enter the sending wallet address for the network you selected.") }}
 
-        {{ field(deposit_form.transaction_id, label="Transaction ID (optional)", placeholder="e.g. TX-1234567890", autocomplete="off", hint="This helps the admin review your request.") }}
+        {{ field(deposit_form.transaction_id, label="Transaction ID (required)", placeholder="e.g. TX-1234567890", autocomplete="off", hint="This helps the admin review your request.") }}
 
         <button class="button button-primary button-full" type="submit" data-deposit-submit{% if deposit_form.network.data not in deposit_addresses %} disabled{% endif %}>{{ icon("download", 15) }} Create deposit request</button>
       </form>

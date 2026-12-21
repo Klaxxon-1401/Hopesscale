@@ -16,50 +16,6 @@
     </div>
   </main>
 
-  {% if active_page != 'signup' %}
-  <aside class="auth-aside" aria-label="About Hopesscale">
-    <div class="auth-aside-grid" aria-hidden="true"></div>
-    <div class="auth-aside-body">
-      <p class="auth-aside-copy">Follow your investments and keep track of changes to your balance.</p>
 
-      <div class="distribution-card auth-distribution-card">
-        <header class="distribution-card-head">
-          <span class="eyebrow eyebrow-light"><span class="eyebrow-line"></span> Deposit example</span>
-          <span class="distribution-network">Example only</span>
-        </header>
-        <div class="distribution-summary">
-          <div class="distribution-principal">
-            <span class="micro-label">Verified deposit</span>
-            <strong>$1,000</strong>
-          </div>
-          <div class="distribution-monthly">
-            <span class="micro-label">Spot bonus · 5%</span>
-            <strong>$50</strong>
-          </div>
-        </div>
-        <p class="distribution-equation">
-          <span>$1,000</span><i>+</i><span>$50 bonus</span><i>=</i>
-          <strong>$1,050 total account value</strong>
-        </p>
-        <div class="distribution-schedule">
-          <div class="distribution-installment">
-            <span class="installment-day">10</span>
-            <span class="installment-date">First installment</span>
-            <strong>₹6,500</strong>
-          </div>
-          <div class="distribution-installment">
-            <span class="installment-day">25</span>
-            <span class="installment-date">Second installment</span>
-            <strong>₹6,500</strong>
-          </div>
-        </div>
-        <footer class="distribution-card-foot">
-          <p>The plan illustrates ₹13,000 a month in two installments for 15 months.</p>
-          <div class="distribution-term"><span>Plan term</span><strong>15 months</strong></div>
-        </footer>
-      </div>
-    </div>
-  </aside>
-  {% endif %}
 </div>
 {% endblock %}

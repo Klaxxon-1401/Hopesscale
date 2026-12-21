@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 
 from app import create_app
@@ -64,6 +66,7 @@ def fund_wallet(user: User, cents: int) -> Transaction:
         user=user,
         amount_cents=cents,
         network="bsc",
+        transaction_id=uuid4().hex,
         source_address="0x" + "11" * 20,
     )
     return demo_confirm_deposit(user=user, transaction_id=request.id)

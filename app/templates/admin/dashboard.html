@@ -96,6 +96,9 @@
               <div class="withdrawal-actions">
                 <form method="post" action="{{ url_for('admin.approve_deposit', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <label>Verified deposit transaction ID (required)
+                    <input class="external-tx-input" name="external_transaction_id" required maxlength="128">
+                  </label>
                   <button class="button button-primary button-sm" type="submit" {% if not valid_deposit %}disabled{% endif %}>{{ icon("check", 14) }} Verify + credit bonus</button>
                 </form>
                 <form method="post" action="{{ url_for('admin.reject_deposit', transaction_id=tx.id) }}">

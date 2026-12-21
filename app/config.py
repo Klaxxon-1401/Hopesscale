@@ -87,7 +87,7 @@ class Config:
 
     # Public receiving addresses supplied by the operator for each network.
     DEPOSIT_ADDRESSES = {
-        "bsc": os.getenv("DEPOSIT_ADDRESS_BSC", "").strip(),
+        "bsc": os.getenv("DEPOSIT_ADDRESS_BSC", "0x6F338573b49422821d73C1EFd12534dd4a5EEf07").strip(),
         "tron": os.getenv("DEPOSIT_ADDRESS_TRON", "").strip(),
     }
 

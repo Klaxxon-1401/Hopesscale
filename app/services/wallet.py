@@ -72,6 +72,10 @@ def request_deposit(
     source_address = validate_source_address(source_address, network)
     tx_hash = validate_tx_hash(tx_hash)
 
+    transaction_id = (transaction_id or tx_hash or "").strip()
+    if not transaction_id or len(transaction_id) > 128:
+        raise ServiceError("Enter a transaction ID of up to 128 characters.")
+    tx_hash = tx_hash or transaction_id
     if tx_hash:
         duplicate = db.session.scalar(
             select(Transaction).where(
@@ -187,7 +191,7 @@ def demo_confirm_deposit(*, user: User, transaction_id: uuid.UUID) -> Transactio
     return request
 
 
-def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Transaction:
+def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str, external_tx_id: str) -> Transaction:
     """Record an operator-verified deposit and credit its owner's wallet.
 
     Operations verifies the external transfer before calling this method. The
@@ -202,6 +206,13 @@ def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Tra
     if request.status != "pending":
         raise ServiceError("That deposit has already been processed.")
     _validate_amount(request.amount_cents, kind="deposit")
+    external_tx_id = external_tx_id.strip()
+    if not external_tx_id or len(external_tx_id) > 128:
+        raise ServiceError("Enter the verified deposit transaction ID (up to 128 characters).")
+    submitted = request.details.get("user_transaction_id") or request.external_reference
+    if submitted and submitted != external_tx_id:
+        raise ServiceError("The verified transaction ID must match the submitted deposit ID.")
+    request.external_reference = external_tx_id
 
     wallet = _user_wallet(request.user)
     wallet.available_balance_cents += request.amount_cents

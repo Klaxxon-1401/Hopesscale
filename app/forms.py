@@ -165,9 +165,9 @@ class DepositForm(FlaskForm):
         validators=[DataRequired(), Length(min=20, max=128)],
     )
     transaction_id = StringField(
-        "Transaction ID (optional)",
+        "Transaction ID",
         filters=[_strip],
-        validators=[Length(max=64)],
+        validators=[DataRequired(message="Enter the deposit transaction ID."), Length(max=128)],
         render_kw={"placeholder": "e.g. TX-1234567890"},
     )
     submit = SubmitField("Create deposit request")

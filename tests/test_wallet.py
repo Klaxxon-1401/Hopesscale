@@ -129,7 +129,7 @@ def test_cross_tenant_actions_are_denied(app, client):
     outsider = make_user(email="owner-b@example.com")
     confirmed = fund_wallet(owner, 100_000)
     pending = request_deposit(
-        user=owner, amount_cents=100_000, network="bsc",
+        user=owner, amount_cents=100_000, network="bsc", transaction_id="pending123",
         source_address="0x" + "ab" * 20,
     )
 
@@ -178,6 +178,8 @@ def test_deposit_uses_only_the_configured_receiving_address(app, client):
     assert b'<option value="ethereum">' not in wallet.data
 
     form = {"amount": "1000.00", "network": "tron", "source_address": tron_address}
+    assert client.post("/wallet/deposit", data=form).status_code == 400
+    form["transaction_id"] = "tron-transfer123"
     assert client.post("/wallet/deposit", data=form).status_code == 302
     deposit = db.session.scalar(select(Transaction).where(Transaction.user_id == user.id))
     assert deposit.details["platform_address"] == tron_address
