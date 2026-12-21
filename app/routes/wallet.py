@@ -46,7 +46,7 @@ def _wallet_context(
         )
     addresses = available_deposit_addresses()
     if deposit_form is None:
-        deposit_form = DepositForm(network=next(iter(addresses), "bsc"))
+        deposit_form = DepositForm(network="")
     return {
         "totals": totals,
         "withdrawal_accounts": accounts.values(),

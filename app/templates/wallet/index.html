@@ -78,6 +78,7 @@
 
         <div class="deposit-destination" aria-live="polite">
           {% for code, name in deposit_form.network.choices %}
+          {% if code %}
           {% set address = deposit_addresses.get(code) %}
           <div data-deposit-network="{{ code }}" data-address-available="{{ 'true' if address else 'false' }}"{% if deposit_form.network.data != code %} hidden{% endif %}>
             {% if address %}
@@ -92,6 +93,7 @@
             <p class="panel-note">Deposits on {{ name }} are currently unavailable.</p>
             {% endif %}
           </div>
+          {% endif %}
           {% endfor %}
         </div>
 

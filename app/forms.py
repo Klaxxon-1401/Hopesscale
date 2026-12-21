@@ -134,7 +134,7 @@ class AdminUserForm(FlaskForm):
     referral_code = StringField(
         "Referral code",
         filters=[lambda value: normalize_referral_code(_strip(value))],
-        validators=[DataRequired(), Length(min=4, max=16)],
+        validators=[Optional(), Length(min=4, max=16)],
     )
     new_password = PasswordField(
         "Set a new password",
@@ -142,7 +142,7 @@ class AdminUserForm(FlaskForm):
     )
 
     def validate_referral_code(self, field) -> None:
-        if not is_valid_referral_code(field.data):
+        if field.data and not is_valid_referral_code(field.data):
             raise ValidationError("Use 4–16 letters or numbers.")
 
 
@@ -156,7 +156,7 @@ class DepositForm(FlaskForm):
     network = SelectField(
         "Network",
         id="deposit_network",
-        choices=NETWORK_CHOICES,
+        choices=[("", "Choose a network"), *NETWORK_CHOICES],
         validators=[DataRequired()],
     )
     source_address = StringField(
@@ -198,7 +198,7 @@ class WithdrawalForm(FlaskForm):
     )
     network = SelectField(
         "Network",
-        choices=NETWORK_CHOICES,
+        choices=[("", "Choose a network"), *NETWORK_CHOICES],
         validators=[DataRequired()],
     )
     destination_address = StringField(

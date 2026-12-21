@@ -2831,8 +2831,10 @@ code {
 
 .auth-signup-page .auth-shell { grid-template-columns: 1fr; }
 .auth-signup-page .auth-primary { padding-inline: clamp(24px, 5vw, 88px); }
-.auth-signup-page .auth-form-wrap { max-width: 1080px; }
-.auth-signup-page .auth-heading { max-width: 720px; margin-inline: auto; }
+.auth-signup-page .auth-form-wrap { width: min(100%, 680px); margin-inline: auto; }
+.auth-signup-page .auth-heading { max-width: 680px; margin-inline: auto; }
+.auth-signup-page .auth-form { width: 100%; }
+.auth-signup-page .signup-columns { grid-template-columns: 1fr; }
 .signup-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, .9fr); align-items: start; gap: clamp(20px, 3vw, 40px); }
 .signup-identity-fields { display: grid; align-content: start; gap: var(--space-lg); min-width: 0; }
 .signup-columns .account-tier-field { min-width: 0; }

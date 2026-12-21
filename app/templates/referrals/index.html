@@ -27,7 +27,7 @@
     <p class="invite-link" title="{{ invite_link }}">{{ invite_link }}</p>
     <div class="referral-hero-actions">
       <button class="button button-dark button-small" type="button" data-copy="{{ invite_link }}">{{ icon("copy", 14) }} Copy link</button>
-      <a class="button button-secondary button-small" href="{{ url_for('auth.signup', ref=current_user.referral_code) }}" target="_blank" rel="noopener">{{ icon("external", 14) }} Preview signup</a>
+      <a class="button button-secondary button-small" href="{{ url_for('public.referral_link', referral_id=current_user.referral_code) }}" target="_blank" rel="noopener">{{ icon("external", 14) }} Preview signup</a>
     </div>
   </div>
 
@@ -125,7 +125,7 @@
         {% endfor %}
       </div>
       {% else %}
-        {{ empty_state("Your network is waiting", "Share your invite link. When someone joins and an admin verifies their deposit, your tier’s commission is added to your wallet.", "Preview invite sign-up", url_for('auth.signup', ref=current_user.referral_code), "users") }}
+        {{ empty_state("Your network is waiting", "Share your invite link. When someone joins and an admin verifies their deposit, your tier’s commission is added to your wallet.", "Preview invite sign-up", url_for('public.referral_link', referral_id=current_user.referral_code), "users") }}
       {% endif %}
     </section>
   </div>

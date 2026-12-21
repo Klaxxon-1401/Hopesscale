@@ -35,7 +35,7 @@ def index():
     )
 
     invite_link = url_for(
-        "auth.signup", ref=g.user.referral_code, _external=True
+        "public.referral_link", referral_id=g.user.referral_code, _external=True
     )
 
     return render_template(

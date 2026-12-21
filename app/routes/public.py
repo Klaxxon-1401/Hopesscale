@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, render_template
-from sqlalchemy import text
+from flask import Blueprint, abort, jsonify, redirect, render_template, url_for
+from sqlalchemy import select, text
+
+from ..models import User
+from ..utils import normalize_referral_code
 
 from ..extensions import db, limiter
 
@@ -16,6 +19,22 @@ def landing():
         "public/landing.html",
         active_page="home",
     )
+
+
+@public_bp.get("/<referral_id>")
+def referral_link(referral_id: str):
+    """Resolve a public referral ID and pass it into signup."""
+    code = normalize_referral_code(referral_id)
+    if not code:
+        abort(404)
+
+    referrer = db.session.scalar(
+        select(User.id).where(User.referral_code == code, User.status == "active")
+    )
+    if referrer is None:
+        abort(404)
+
+    return redirect(url_for("auth.signup", ref=code), code=302)
 
 
 @public_bp.get("/healthz")

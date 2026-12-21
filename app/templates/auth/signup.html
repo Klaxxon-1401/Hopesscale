@@ -9,22 +9,7 @@
   <p>Create your account to get started.</p>
 </div>
 
-{% if invite_code %}
-  {% if referrer_preview %}
-  <div class="invite-banner">
-    <span class="invite-icon">{{ icon("users", 18) }}</span>
-    <div>
-      <strong>You were invited by {{ referrer_preview.private_name }}</strong>
-    </div>
-    <span class="invite-code">{{ invite_code }}</span>
-  </div>
-  {% else %}
-  <div class="notice notice-warning">
-    <span>{{ icon("info", 17) }}</span>
-    <p>We couldn’t find referral code <strong>{{ invite_code }}</strong>. Check the code or leave it blank.</p>
-  </div>
-  {% endif %}
-{% endif %}
+
 
 <form class="auth-form" method="post" action="{{ url_for('auth.signup') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -52,30 +37,11 @@
       {{ field(form.confirm_password, label="Confirm password (Required)", placeholder="Repeat your password", autocomplete="new-password") }}
     </div>
 
-    <fieldset class="account-tier-field">
-      <legend class="field-label">Your account plan</legend>
-      <div class="account-tier-grid">
-        {% for code, tier in tiers.items() %}
-        <div class="account-tier-card">
-          <input type="hidden" name="{{ form.tier_code.name }}" value="{{ code }}">
-          <span class="account-tier-card-body">
-            <span class="account-tier-title"><strong>{{ tier.name }}</strong><span>{{ tier.spot_bonus_bps / 100 }}% spot</span></span>
-            <span class="account-tier-price">Deposit per account: ${{ "{:,.0f}".format(tier.entry_amount_usd_cents / 100) }}</span>
-            <span class="account-tier-return">₹{{ "{:,.0f}".format(tier.monthly_return_inr) }} monthly</span>
-            <span class="account-tier-detail">₹6,500 per installment on the 10th and 25th · {{ tier.term_months }} months</span>
-            <span class="account-tier-detail">{{ daily_rate_cents|money }} in daily credits per verified deposit</span>
-            <span class="account-tier-detail">Level Commission
-              {% for rate in tier.referral_rates_bps %}{{ "%.2f"|format(rate / 100) }}%{% if not loop.last %} · {% endif %}{% endfor %}
-            </span>
-          </span>
-        </div>
-        {% endfor %}
-      </div>
-      {% for error in form.tier_code.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
-    </fieldset>
+    <input type="hidden" name="{{ form.tier_code.name }}" value="{{ form.tier_code.data or tiers|first }}">
+
   </div>
 
-  {{ field(form.referral_code, placeholder="e.g. K7M4PZQX", autocomplete="off") }}
+  {{ form.referral_code(type="hidden") }}
 
   {{ field(form.accept_terms, label=form.accept_terms.label.text ~ " (Required)") }}
 
