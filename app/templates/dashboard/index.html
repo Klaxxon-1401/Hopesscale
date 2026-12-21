@@ -1,6 +1,5 @@
 {% extends "layouts/app.html" %}
-{% from "components/ui.html" import icon, empty_state %}
-{% from "components/ledger.html" import transaction_row with context %}
+{% from "components/ui.html" import icon %}
 
 {% block title %}Dashboard · Hopesscale{% endblock %}
 
@@ -122,228 +121,56 @@
   </div>
 </section>
 
-<div class="dashboard-grid">
-  <div class="dashboard-main">
-    <section class="panel chart-panel">
-      <div class="panel-head">
-        <div>
-          <span class="panel-eyebrow">Payment schedule</span>
-          <h2>Next 12 months</h2>
-        </div>
-        <div class="chart-head-right">
-          <span class="chart-total">{{ summary.monthly_income_cents|money }}<small>/ month</small></span>
-          <span class="chip">{{ icon("clock", 13) }} Scheduled</span>
-        </div>
-      </div>
-
-      <div class="chart-body">
-        <div class="chart-scale" aria-hidden="true">
-          <span>{{ chart.max|money }}</span>
-          <span>{{ (chart.max // 2)|money }}</span>
-          <span>$0</span>
-        </div>
-        <div class="chart-canvas">
-          <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-labelledby="chartTitle chartDesc">
-            <title id="chartTitle">Illustrative monthly distributions across the next twelve months</title>
-            <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly distribution is {{ summary.monthly_income_cents|money }}.</desc>
-            <defs>
-              <linearGradient id="dashboardFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-opacity=".2"/>
-                <stop offset="100%" stop-opacity="0"/>
-              </linearGradient>
-            </defs>
-            <g class="chart-gridlines">
-              <line x1="16" y1="16" x2="{{ chart.width - 16 }}" y2="16"/>
-              <line x1="16" y1="{{ (chart.height / 2)|round(0, 'floor')|int }}" x2="{{ chart.width - 16 }}" y2="{{ (chart.height / 2)|round(0, 'floor')|int }}"/>
-              <line x1="16" y1="{{ chart.baseline }}" x2="{{ chart.width - 16 }}" y2="{{ chart.baseline }}"/>
-            </g>
-            <polygon points="{{ chart.area }}" fill="url(#dashboardFill)"/>
-            <polyline class="dashboard-chart-line" points="{{ chart.line }}" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-          </svg>
-          <div class="dashboard-chart-months" aria-hidden="true">
-            {% for label in chart_labels %}<span>{{ label }}</span>{% endfor %}
-          </div>
-          {% if summary.monthly_income_cents == 0 %}
-          <div class="chart-empty">
-            <p>No active accounts yet. Your projection will appear here after a deposit is verified.</p>
-            <a class="text-link" href="{{ url_for('wallet.index') }}#deposit">Make a deposit {{ icon("arrow-right", 14) }}</a>
-          </div>
-          {% endif %}
-        </div>
-      </div>
-      <div class="chart-footer">
-        <span>{{ icon("info", 14) }} Example schedule based on your accounts. No real payments are made.</span>
-        <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head">
-        <div>
-          <span class="panel-eyebrow">Calendar</span>
-          <h2>Upcoming payments</h2>
-        </div>
-        <a class="text-link" href="{{ url_for('portfolio.index') }}">All accounts {{ icon("arrow-right", 14) }}</a>
-      </div>
-      {% if summary.next_installments %}
-      <div class="schedule-list">
-        {% for item in summary.next_installments %}
-        <div class="schedule-row">
-          <div class="schedule-date"><span>{{ item.due_on|date("%b") }}</span><strong>{{ item.due_on|date("%d") }}</strong></div>
-          <div class="schedule-main">
-            <strong>Position distribution</strong>
-            <span>Month {{ item.month_number }} of {{ item.investment.term_months }} · {{ item.investment.monthly_rate_percent }} monthly</span>
-          </div>
-          <span class="schedule-amount">+{{ item.amount_cents|money }}</span>
-          <span class="status-badge status-scheduled"><span></span>{{ "Due" if item.due_on <= today else "Scheduled" }}</span>
-        </div>
-        {% endfor %}
-      </div>
-      {% else %}
-        {{ empty_state("No distributions scheduled", "A verified deposit opens an account and starts its payout calendar.", "Make a deposit", url_for('wallet.index'), "clock") }}
-      {% endif %}
-    </section>
-
-    <section class="panel">
-      <div class="panel-head">
-        <div>
-        <span class="panel-eyebrow">History</span>
-          <h2>Recent activity</h2>
-        </div>
-        <a class="text-link" href="{{ url_for('activity.index') }}">Full activity {{ icon("arrow-right", 14) }}</a>
-      </div>
-      {% if recent_transactions %}
-      <div class="ledger-list">
-        {% for transaction in recent_transactions %}
-          {{ transaction_row(transaction) }}
-        {% endfor %}
-      </div>
-      {% else %}
-        {{ empty_state("No activity yet", "Your requests and wallet credits will show up here.", "Open wallet", url_for('wallet.index'), "activity") }}
-      {% endif %}
-    </section>
-  </div>
-
-  <aside class="dashboard-rail">
-    <section class="panel capital-panel">
-      <div class="panel-head">
-        <div>
-          <span class="panel-eyebrow">Wallet</span>
-          <h2>Available balance</h2>
-        </div>
-        <span class="kpi-icon">{{ icon("wallet", 17) }}</span>
-      </div>
-      <strong class="capital-value">{{ totals.available_cents|money }}</strong>
-      <div class="capital-meta">
-        <span>Reserved</span><b>{{ totals.pending_cents|money }}</b>
-      </div>
-      <div class="capital-actions">
-        <a class="button button-primary button-small" href="{{ url_for('wallet.index') }}">Add funds</a>
-        <a class="button button-secondary button-small" href="{{ url_for('wallet.index') }}#withdraw">Withdraw</a>
-      </div>
-      <p class="capital-note">{{ icon("shield", 13) }} Private wallet balance</p>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head panel-head-tight">
-        <div>
-          <span class="panel-eyebrow">Positions</span>
-          <h2>Position balance</h2>
-        </div>
-        <span class="panel-count">{{ summary.active_count }}</span>
-      </div>
-      {% if summary.allocations %}
-      <div class="allocation-list">
-        {% for allocation in summary.allocations %}
-        <div class="allocation-item">
-          <div class="allocation-top">
-            <span><i class="allocation-dot allocation-{{ allocation.code }}"></i>{{ allocation.name }}</span>
-            <strong>{{ allocation.percent }}%</strong>
-          </div>
-          <progress class="allocation-progress allocation-{{ allocation.code }}" max="100" value="{{ allocation.percent }}">{{ allocation.name }}</progress>
-          <div class="allocation-meta"><span>{{ allocation.amount_cents|money }}</span><span>account amount</span></div>
-        </div>
-        {% endfor %}
-      </div>
-      {% else %}
-        <div class="rail-empty"><p>No active accounts yet.</p><a class="text-link" href="{{ url_for('wallet.index') }}#deposit">Make a deposit {{ icon("arrow-right", 13) }}</a></div>
-      {% endif %}
-    </section>
-
-    <section class="panel referral-rail">
-      <div class="panel-head panel-head-tight">
-        <div>
-          <span class="panel-eyebrow">Invites</span>
-          <h2>People you invited</h2>
-        </div>
-        <span class="panel-count">{{ referral.downline_count }}</span>
-      </div>
-      <div class="referral-tree-mini" aria-hidden="true">
-        <span class="tree-root">{{ current_user.initials }}</span>
-        <span class="tree-trunk"></span>
-        <div class="tree-levels">
-          {% for level in referral.by_level %}
-          <span class="tree-node{% if level.members == 0 %} is-empty{% endif %}">{{ level.members }}</span>
-          {% endfor %}
-        </div>
-      </div>
-      <div class="referral-rail-stats">
-        <div><span>Total earned</span><strong>{{ referral.total_earned_cents|money }}</strong></div>
-        <div><span>Direct partners</span><strong>{{ referral.direct_count }}</strong></div>
-      </div>
-      <a class="rail-link" href="{{ url_for('referrals.index') }}">Open affiliate network <span>{{ icon("arrow-up-right", 14) }}</span></a>
-    </section>
-
-  </aside>
-</div>
-
-<section class="panel payout-forecast-panel" aria-labelledby="payout-forecast-title">
+<section class="panel chart-panel">
   <div class="panel-head">
     <div>
-      <span class="panel-eyebrow">25-month forecast</span>
-      <h2 id="payout-forecast-title">Scheduled credits to your wallet</h2>
+      <span class="panel-eyebrow">Payment schedule</span>
+      <h2>Next 12 months</h2>
     </div>
-    <span class="chip">{{ icon("clock", 13) }} 10th and 25th</span>
+    <div class="chart-head-right">
+      <span class="chart-total">{{ summary.monthly_income_cents|money }}<small>/ month</small></span>
+      <span class="chip">{{ icon("clock", 13) }} Scheduled</span>
+    </div>
   </div>
-  <p class="payout-forecast-note">
-    You are on {{ tiers[current_user.tier_code].name }}: {{ "${:,.2f}".format(tiers[current_user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[current_user.tier_code].monthly_return_inr) }} monthly for {{ tiers[current_user.tier_code].term_months }} months, split across the 10th and 25th. Verified deposits also receive a {{ tiers[current_user.tier_code].spot_bonus_bps / 100 }}% spot bonus and {{ daily_rate_cents|money }} in daily credits per funded account.
-    The table estimates scheduled installments and daily credits. Affiliate commissions are
-    credited when someone in your tree's deposit is verified; the current rates are {% for level in referral.by_level %}L{{ level.level }}
-    {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
-    Each level's commission is calculated on the verified deposit amount.
-  </p>
-  <div class="payout-balance-summary">
-    <div><span>Wallet balance</span><strong>{{ totals.available_cents|money }}</strong></div>
-    <div><span>Your active account capital</span><strong>{{ summary.active_principal_cents|money }}</strong></div>
-    <div><span>Daily wallet credit</span><strong>{{ daily_credit_cents|money }}</strong><small>{{ daily_rate_cents|money }} per verified deposit</small></div>
+
+  <div class="chart-body">
+    <div class="chart-scale" aria-hidden="true">
+      <span>{{ chart.max|money }}</span>
+      <span>{{ (chart.max // 2)|money }}</span>
+      <span>$0</span>
+    </div>
+    <div class="chart-canvas">
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-labelledby="chartTitle chartDesc">
+        <title id="chartTitle">Illustrative monthly distributions across the next twelve months</title>
+        <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly distribution is {{ summary.monthly_income_cents|money }}.</desc>
+        <defs>
+          <linearGradient id="dashboardFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-opacity=".2"/>
+            <stop offset="100%" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <g class="chart-gridlines">
+          <line x1="16" y1="16" x2="{{ chart.width - 16 }}" y2="16"/>
+          <line x1="16" y1="{{ (chart.height / 2)|round(0, 'floor')|int }}" x2="{{ chart.width - 16 }}" y2="{{ (chart.height / 2)|round(0, 'floor')|int }}"/>
+          <line x1="16" y1="{{ chart.baseline }}" x2="{{ chart.width - 16 }}" y2="{{ chart.baseline }}"/>
+        </g>
+        <polygon points="{{ chart.area }}" fill="url(#dashboardFill)"/>
+        <polyline class="dashboard-chart-line" points="{{ chart.line }}" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="dashboard-chart-months" aria-hidden="true">
+        {% for label in chart_labels %}<span>{{ label }}</span>{% endfor %}
+      </div>
+      {% if summary.monthly_income_cents == 0 %}
+      <div class="chart-empty">
+        <p>No active accounts yet. Your projection will appear here after a deposit is verified.</p>
+        <a class="text-link" href="{{ url_for('wallet.index') }}#deposit">Make a deposit {{ icon("arrow-right", 14) }}</a>
+      </div>
+      {% endif %}
+    </div>
   </div>
-  <div class="table-wrap payout-forecast-table-wrap">
-    <table class="data-table payout-forecast-table">
-      <thead>
-        <tr>
-          <th>Month</th>
-          <th>Estimated wallet credits</th>
-          <th>Month total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in payout_forecast %}
-        <tr>
-          <td class="cell-date">{{ row.month|date("%b %Y") }}</td>
-          <td class="cell-amount">
-            {% for due_on, amount in row.payments %}
-            <div>{{ due_on|date("%b %d") }} · <strong class="amount positive">{{ amount|money }}</strong> <small>{{ amount|money_inr }}</small></div>
-            {% else %}<span class="payout-passed">Passed</span>{% endfor %}
-          </td>
-          <td class="cell-amount"><strong class="amount">{{ row.month_total_cents|money }}</strong></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="chart-footer">
+    <span>{{ icon("info", 14) }} Example schedule based on your accounts. No real payments are made.</span>
+    <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
   </div>
-  <p class="payout-forecast-disclaimer">
-    Daily credits and account payouts go to your wallet when you next open the site. The table assumes no future deposits.
-    <a class="text-link" href="{{ url_for('wallet.index') }}#withdraw">Request a withdrawal</a> on the 10th or 25th (UTC). An admin reviews each request, and a 1% fee applies.
-  </p>
 </section>
 {% endblock %}

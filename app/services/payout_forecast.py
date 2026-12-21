@@ -13,13 +13,8 @@ from ..utils import add_months, utc_today
 from .investments import investment_schedule
 
 
-def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
-    """Forecast scheduled tier installments plus daily deposit credits.
-
-    It includes current investments only and makes no assumption about future
-    deposits or positions.
-    """
-    today = utc_today()
+def count_daily_credit_deposits(user: User) -> int:
+    """Count this user’s completed deposits that earn daily credits."""
     deposits = db.session.scalars(
         select(Transaction).where(
             Transaction.tenant_id == user.tenant_id,
@@ -28,9 +23,19 @@ def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
             Transaction.status == "completed",
         )
     ).all()
-    deposit_count = sum(
+    return sum(
         1 for deposit in deposits if deposit.details.get("daily_growth_enabled")
     )
+
+
+def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
+    """Forecast scheduled tier installments plus daily deposit credits.
+
+    It includes current investments only and makes no assumption about future
+    deposits or positions.
+    """
+    today = utc_today()
+    deposit_count = count_daily_credit_deposits(user)
     daily_credit_cents = deposit_count * DAILY_GROWTH_CENTS_PER_DEPOSIT
 
     investments = db.session.scalars(

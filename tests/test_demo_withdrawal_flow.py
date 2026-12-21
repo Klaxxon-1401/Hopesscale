@@ -41,7 +41,11 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     assert b"$70.67 to unlock" in wallet.data
     assert b"available for withdrawal before the fee" in wallet.data
     assert b"Affiliate balance available for withdrawal: $30.00" in wallet.data
-    assert b"Scheduled credits to your wallet" in client.get("/dashboard").data
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Payment schedule" in dashboard.data
+    assert b"Next 12 months" in dashboard.data
+    assert b"Scheduled credits to your wallet" not in dashboard.data
     rows, commissions = withdrawal_sources(member)
     assert rows[str(first.id)]["daily"] == 7794
     assert commissions == 3000

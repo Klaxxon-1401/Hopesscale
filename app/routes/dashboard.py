@@ -6,11 +6,12 @@ from sqlalchemy import func, select
 
 from flask import Blueprint, g, render_template, session
 
+from ..constants import DAILY_GROWTH_CENTS_PER_DEPOSIT
 from ..extensions import db
 from ..models import Transaction
 from ..security import login_required
 from ..services.investments import portfolio_summary
-from ..services.payout_forecast import build_payout_forecast
+from ..services.payout_forecast import count_daily_credit_deposits
 from ..services.referrals import get_referral_overview
 from ..services.wallet import wallet_totals
 from ..utils import build_area_chart
@@ -25,17 +26,7 @@ def index():
     summary = portfolio_summary(user)
     referral = get_referral_overview(user)
     totals = wallet_totals(user)
-    payout_forecast = build_payout_forecast(user=user)
-
-    recent_transactions = db.session.scalars(
-        select(Transaction)
-        .where(
-            Transaction.tenant_id == user.tenant_id,
-            Transaction.user_id == user.id,
-        )
-        .order_by(Transaction.created_at.desc())
-        .limit(6)
-    ).all()
+    daily_credit_cents = count_daily_credit_deposits(user) * DAILY_GROWTH_CENTS_PER_DEPOSIT
 
     pending_requests = db.session.scalar(
         select(func.count(Transaction.id)).where(
@@ -56,16 +47,14 @@ def index():
     return render_template(
         "dashboard/index.html",
         first_dashboard_visit=session.pop("first_dashboard_visit", False),
-        daily_credit_cents=payout_forecast[0]["daily_credit_cents"],
+        daily_credit_cents=daily_credit_cents,
         summary=summary,
         referral=referral,
         totals=totals,
-        recent_transactions=recent_transactions,
         pending_requests=pending_requests or 0,
         chart=chart,
         chart_labels=chart_labels,
         next_month_income=next_month_income,
         total_portfolio_value=total_portfolio_value,
-        payout_forecast=payout_forecast,
         active_page="dashboard",
     )
