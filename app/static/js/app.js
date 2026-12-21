@@ -265,8 +265,8 @@
       document.body.appendChild(area);
       area.select();
       try {
-        document.execCommand("copy");
-        resolve();
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("Copy command was not accepted."));
       } catch (error) {
         reject(error);
       } finally {
@@ -276,21 +276,31 @@
   }
 
   $$("[data-copy]").forEach(function (button) {
+    var resetTimer;
+    var originalLabel = button.getAttribute("aria-label") || "Copy";
     button.addEventListener("click", function () {
       var value = button.getAttribute("data-copy") || "";
       if (!value) return;
+      window.clearTimeout(resetTimer);
+      button.classList.remove("is-copied");
+      button.classList.add("is-copying");
+      button.setAttribute("aria-label", "Copying");
       copyText(value)
         .then(function () {
+          button.classList.remove("is-copying");
           button.classList.add("is-copied");
-          var oldLabel = button.getAttribute("aria-label") || "Copy";
           button.setAttribute("aria-label", "Copied");
-          window.setTimeout(function () {
+          resetTimer = window.setTimeout(function () {
             button.classList.remove("is-copied");
-            button.setAttribute("aria-label", oldLabel);
+            button.setAttribute("aria-label", originalLabel);
           }, 1800);
         })
         .catch(function () {
+          button.classList.remove("is-copying");
           button.setAttribute("aria-label", "Copy failed");
+          resetTimer = window.setTimeout(function () {
+            button.setAttribute("aria-label", originalLabel);
+          }, 1800);
         });
     });
   });

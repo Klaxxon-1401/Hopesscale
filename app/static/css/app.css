@@ -4668,6 +4668,10 @@ a.pagination-link:hover {
 .address-row code { overflow: hidden; color: var(--bone-dim); font-size: var(--text-xs); text-overflow: ellipsis; }
 .copy-button { display: inline-grid; flex: 0 0 34px; place-items: center; width: 34px; height: 34px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--surface-2); color: var(--bone-dim); }
 .copy-button:hover { border-color: var(--gold); color: var(--gold); }
+.copy-button, [data-copy].button { transition: transform 120ms ease, border-color 160ms ease, background-color 160ms ease, color 160ms ease; }
+.copy-button:active, [data-copy].button:active, .copy-button.is-copying { transform: scale(.94); }
+.copy-button.is-copied, [data-copy].button.is-copied { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, var(--surface-2)); color: var(--gold); }
+.copy-button:focus-visible, [data-copy].button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .request-list { display: grid; gap: var(--space-sm); padding: var(--space-lg); }
 .request-main { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
