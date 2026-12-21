@@ -7,9 +7,12 @@ from datetime import datetime
 import click
 from flask import current_app
 from flask.cli import with_appcontext
-from sqlalchemy import inspect
+from sqlalchemy import delete, inspect, select
 
 from .extensions import db
+from .models import (
+    DepositReferralCommission, Investment, Referral, ReferralCommission, Tenant, Transaction, User, Wallet,
+)
 from .seed import (
     create_demo_operations,
     ensure_demo_accounts,
@@ -19,6 +22,52 @@ from .seed import (
 )
 from .services.investments import credit_due_returns
 
+
+
+
+@click.command("wipe-test-users")
+@click.option("--admin-email", required=True, help="Email of the admin account to preserve.")
+@click.option("--confirm", required=True, help="Must exactly match the admin email.")
+@with_appcontext
+def wipe_test_users_command(admin_email: str, confirm: str) -> None:
+    """Delete all platform data except one admin identity, wallet, and tenant."""
+    if admin_email != confirm:
+        raise click.ClickException("--confirm must exactly match --admin-email.")
+
+    admin = db.session.scalar(
+        select(User).where(User.email == admin_email, User.role == "admin")
+    )
+    if admin is None:
+        raise click.ClickException("The requested admin account was not found.")
+
+    other_admins = db.session.scalar(
+        select(User.id).where(User.role == "admin", User.id != admin.id).limit(1)
+    )
+    if other_admins:
+        raise click.ClickException(
+            "More than one admin exists. Refusing to delete other admin accounts."
+        )
+
+    admin_tenant_id = admin.tenant_id
+    admin_id = admin.id
+    try:
+        db.session.execute(delete(ReferralCommission))
+        db.session.execute(delete(DepositReferralCommission))
+        db.session.execute(delete(Referral))
+        db.session.execute(delete(Investment))
+        db.session.execute(delete(Transaction))
+        db.session.execute(delete(Wallet).where(Wallet.user_id != admin_id))
+        db.session.execute(delete(User).where(User.id != admin_id))
+        db.session.execute(delete(Tenant).where(Tenant.id != admin_tenant_id))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    click.echo(
+        f"Removed all non-admin users and platform activity. Preserved {admin_email}, "
+        "the admin wallet, and the admin tenant."
+    )
 
 @click.command("init-db")
 @click.option("--seed", is_flag=True, help="Create the fictional Meridian Circle demo workspace.")
@@ -177,6 +226,7 @@ def ensure_tier_columns() -> None:
 
 
 def register_cli(app) -> None:
+    app.cli.add_command(wipe_test_users_command)
     app.cli.add_command(init_db_command)
     app.cli.add_command(seed_demo_command)
     app.cli.add_command(ensure_demo_command)
