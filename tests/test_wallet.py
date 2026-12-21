@@ -197,15 +197,15 @@ def test_each_verified_deposit_adds_one_daily_credit(app, client):
     user = make_user(email="daily-wallet-growth@example.com")
     deposit = fund_wallet(user, 100_000)
     today = deposit.settled_at.date()
-    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 433
+    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 419
     assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 0
 
     fund_wallet(user, 100_000)
-    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 433
+    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 419
     assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 0
     assert credit_due_deposit_growth(user=user, as_of=today + timedelta(days=1))["credited_cents"] == 866
 
     login(client, user.email)
     dashboard = client.get("/dashboard")
     assert b"$8.66" in dashboard.data
-    assert b"$4.33/day" in dashboard.data
+    assert b"$4.19/day" in dashboard.data

@@ -1,0 +1,80 @@
+{% extends "layouts/app.html" %}
+{% from "components/ui.html" import icon %}
+
+{% block title %}Finance &amp; logistics · Admin{% endblock %}
+{% block meta_description %}Site-wide account totals, daily credits and payout schedule.{% endblock %}
+
+{% block app_content %}
+<div class="shell admin-shell admin-finance-shell">
+  <div class="page-head">
+    <div class="page-head-copy">
+      <span class="eyebrow">{{ icon("chart", 16) }} Admin overview</span>
+      <h1>Finance &amp; logistics</h1>
+      <p>Account totals, wallet obligations and scheduled account payouts.</p>
+    </div>
+    <div class="page-actions">
+      <a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">{{ icon("shield", 16) }} Wallet review</a>
+    </div>
+  </div>
+
+  <section class="stats-grid finance-stats-grid" aria-label="Site-wide finance totals">
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Total account deposits</span>
+      <strong class="stat-value">{{ deployed_cents|money }}</strong>
+      <small>{{ funded_account_count }} accounts · {{ active_account_count }} active</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Daily wallet additions</span>
+      <strong class="stat-value">{{ daily_growth_cents|money }} / day</strong>
+      <small>{{ daily_deposit_count }} deposits × {{ daily_rate_cents|money }} per day · about $130 per 31-day month each</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Next scheduled account payouts</span>
+      <strong class="stat-value">{{ (payout_runs[0].amount_cents if payout_runs else 0)|money }}</strong>
+      <small>{{ payout_runs[0].date|date("%b %d, %Y") if payout_runs else "No upcoming run" }}</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Pending withdrawals to send</span>
+      <strong class="stat-value">{{ withdrawal_net_cents|money }}</strong>
+      <small>{{ pending_withdrawal_count }} requests · {{ wallet_reserved_cents|money }} reserved incl. fees</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Wallet funds available</span>
+      <strong class="stat-value">{{ wallet_available_cents|money }}</strong>
+      <small>Across all user wallets</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Deposits awaiting review</span>
+      <strong class="stat-value">{{ pending_deposit_cents|money }}</strong>
+      <small>{{ completed_deposit_count }} deposits verified · {{ member_count }} users</small>
+    </article>
+  </section>
+
+  <section class="section-card finance-payout-section" aria-labelledby="finance-payout-title">
+    <div class="section-head">
+      <div>
+        <span class="panel-eyebrow">Upcoming 25 months</span>
+        <h2 id="finance-payout-title">Scheduled account payouts</h2>
+      </div>
+      <span class="section-count">{{ upcoming_account_payout_cents|money }} total</span>
+    </div>
+    <p class="finance-note">These totals add the scheduled installment amounts from active accounts on each payout date. Pending user withdrawal requests are listed separately above and still need admin review.</p>
+    <div class="table-wrapper">
+      <table class="admin-table finance-payout-table">
+        <thead><tr><th>Payout date</th><th>Scheduled amount</th><th>Context</th></tr></thead>
+        <tbody>
+          {% for run in payout_runs %}
+          <tr>
+            <td>{{ run.date|date("%b %d, %Y") }}</td>
+            <td><strong class="amount positive">{{ run.amount_cents|money }}</strong></td>
+            <td>{% if run.amount_cents %}Account installments{% else %}<span class="admin-table-detail">No account installments scheduled</span>{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3"><span class="admin-table-detail">No upcoming payout dates.</span></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

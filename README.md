@@ -28,7 +28,7 @@ real money.
   tier snapshot,
   amount and payout schedule. Affiliate credits from that deposit go to the
   referrer's wallet.
-- Verified deposits also accrue $4.33 per deposit per day. Withdrawals include
+- Verified deposits also accrue $4.19 per deposit per day. Withdrawals include
   a 1% service fee; tier installments are scheduled on the 10th and 25th.
 - A scheduler entry point that settles due installments idempotently.
 - Immutable transaction ledger, referral commission audit table, and activity

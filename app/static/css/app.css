@@ -740,6 +740,11 @@ code {
   color: var(--gold);
 }
 
+/* Keep the site's accessible eye control as the only reveal button in Edge. */
+input[type="password"]::-ms-reveal {
+  display: none;
+}
+
 .check-row {
   display: flex;
   align-items: flex-start;
@@ -8149,3 +8154,21 @@ a.pagination-link:hover {
 .deposit-destination .copy-button { flex-shrink: 0; }
 .admin-receiving-address { display: block; margin-top: 6px; color: var(--muted); }
 .admin-receiving-address code { display: block; max-width: 22ch; overflow-wrap: anywhere; }
+
+.admin-shell .finance-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.finance-stat-card { min-width: 0; }
+.finance-stat-card small { color: var(--muted); line-height: 1.5; }
+.finance-payout-section { margin-top: var(--space-xl); }
+.finance-payout-section .section-head > div { display: grid; gap: 5px; }
+.finance-payout-section .section-head h2 { margin: 0; font-size: var(--text-xl); }
+.finance-note { max-width: 900px; margin: 0; padding: var(--space-lg) var(--space-xl); color: var(--muted); font-size: var(--text-sm); line-height: 1.6; }
+.finance-payout-table { min-width: 560px; }
+
+@media (max-width: 900px) {
+  .admin-shell .finance-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 520px) {
+  .admin-shell .finance-stats-grid { grid-template-columns: 1fr; }
+  .finance-note { padding: var(--space-md); }
+}

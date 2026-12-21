@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from ..constants import DAILY_GROWTH_CENTS_PER_DEPOSIT, PAYOUT_RUN_DAYS, TIERS
 from ..extensions import db
-from ..constants import TIERS
 from ..forms import AdminUserForm
 from ..models import (
     DepositReferralCommission,
@@ -22,9 +23,16 @@ from ..models import (
 )
 from ..security import admin_required
 from ..services.errors import ServiceError
+from ..services.investments import investment_schedule
 from ..services.payout_forecast import build_payout_forecast
 from ..services.referrals import get_referral_overview
-from ..utils import basis_points, normalize_email, normalize_referral_code
+from ..utils import (
+    add_months,
+    basis_points,
+    normalize_email,
+    normalize_referral_code,
+    utc_today,
+)
 from ..services.wallet import (
     admin_confirm_deposit,
     admin_confirm_withdrawal,
@@ -80,6 +88,98 @@ def dashboard():
         total_pending_deposits=total_pending_deposits,
         total_pending_withdrawals=total_pending_withdrawals,
         active_page="admin",
+    )
+
+
+@admin_bp.get("/finance")
+@admin_required
+def finance():
+    """Site-wide account totals and scheduled payout obligations."""
+    today = utc_today()
+    accounts = list(db.session.scalars(select(Investment)).all())
+    funded_accounts = [account for account in accounts if account.status != "cancelled"]
+    active_accounts = [account for account in accounts if account.status == "active"]
+    deployed_cents = sum(account.principal_cents for account in funded_accounts)
+
+    completed_deposits = list(
+        db.session.scalars(
+            select(Transaction).where(
+                Transaction.kind == "deposit", Transaction.status == "completed"
+            )
+        ).all()
+    )
+    daily_deposit_count = sum(
+        1
+        for deposit in completed_deposits
+        if (deposit.details or {}).get("daily_growth_enabled")
+    )
+    daily_growth_cents = daily_deposit_count * DAILY_GROWTH_CENTS_PER_DEPOSIT
+
+    wallets = list(db.session.scalars(select(Wallet)).all())
+    wallet_available_cents = sum(wallet.available_balance_cents for wallet in wallets)
+    wallet_reserved_cents = sum(wallet.pending_withdrawal_cents for wallet in wallets)
+    pending_withdrawals = list(
+        db.session.scalars(
+            select(Transaction).where(
+                Transaction.kind == "withdrawal", Transaction.status == "pending"
+            )
+        ).all()
+    )
+    withdrawal_net_cents = sum(
+        int((tx.details or {}).get("requested_net_cents", tx.amount_cents))
+        for tx in pending_withdrawals
+    )
+    pending_deposit_cents = int(
+        db.session.scalar(
+            select(func.coalesce(func.sum(Transaction.amount_cents), 0)).where(
+                Transaction.kind == "deposit", Transaction.status == "pending"
+            )
+        ) or 0
+    )
+    member_count = int(
+        db.session.scalar(
+            select(func.count(User.id)).where(User.role != "admin")
+        ) or 0
+    )
+
+    installments_by_date: dict = defaultdict(int)
+    for account in active_accounts:
+        for item in investment_schedule(account):
+            if item.due_on >= today:
+                installments_by_date[item.due_on] += item.amount_cents
+
+    payout_runs = []
+    month_start = today.replace(day=1)
+    for offset in range(25):
+        month = add_months(month_start, offset)
+        for payout_day in PAYOUT_RUN_DAYS:
+            payout_date = month.replace(day=payout_day)
+            if payout_date >= today:
+                payout_runs.append(
+                    {
+                        "date": payout_date,
+                        "amount_cents": installments_by_date.get(payout_date, 0),
+                    }
+                )
+
+    return render_template(
+        "admin/finance.html",
+        active_page="admin_finance",
+        deployed_cents=deployed_cents,
+        funded_account_count=len(funded_accounts),
+        active_account_count=len(active_accounts),
+        member_count=member_count,
+        completed_deposit_count=len(completed_deposits),
+        daily_deposit_count=daily_deposit_count,
+        daily_growth_cents=daily_growth_cents,
+        daily_rate_cents=DAILY_GROWTH_CENTS_PER_DEPOSIT,
+        wallet_available_cents=wallet_available_cents,
+        wallet_reserved_cents=wallet_reserved_cents,
+        pending_deposit_cents=pending_deposit_cents,
+        pending_withdrawal_count=len(pending_withdrawals),
+        withdrawal_net_cents=withdrawal_net_cents,
+        payout_runs=payout_runs,
+        upcoming_account_payout_cents=sum(installments_by_date.values()),
     )
 
 
