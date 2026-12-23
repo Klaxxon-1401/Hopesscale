@@ -100,6 +100,58 @@ def investment_schedule(investment: Investment, *, include_paid: bool = False) -
     return items
 
 
+def payout_accrual_for_investment(
+    investment: Investment, *, as_of: date | None = None
+) -> dict[str, int | date | None]:
+    """Return display-only progress toward the next scheduled installment.
+
+    The monthly return is paid in two installments on the 10th and 25th.
+    This calculates how much of the next installment has accrued between the
+    previous schedule date (or account opening) and its due date. It does not
+    create a ledger credit; the installment is credited once by
+    ``credit_due_returns`` on its scheduled date.
+    """
+    if investment.status != "active":
+        return {"accrued_cents": 0, "target_cents": 0, "daily_rate_cents": 0, "due_on": None}
+
+    today = as_of or utc_today()
+    schedule = investment_schedule(investment, include_paid=True)
+    next_item = next((item for item in schedule if not item.paid), None)
+    if next_item is None:
+        return {"accrued_cents": 0, "target_cents": 0, "daily_rate_cents": 0, "due_on": None}
+
+    previous_paid = [item for item in schedule if item.paid]
+    period_start = previous_paid[-1].due_on if previous_paid else investment.start_on
+    elapsed_days = max((today - period_start).days, 0)
+    target_cents = int(next_item.amount_cents)
+    # ₹13,000 per month is displayed using a 30-day average. The daily
+    # amount is a progress indicator only; the full ₹6,500 installment is
+    # still credited once on its 10th/25th scheduled date.
+    daily_rate_cents = (int(investment.monthly_return_cents) + 15) // 30
+    accrued_cents = min(target_cents, daily_rate_cents * elapsed_days)
+    return {
+        "accrued_cents": min(accrued_cents, target_cents),
+        "target_cents": target_cents,
+        "daily_rate_cents": daily_rate_cents,
+        "due_on": next_item.due_on,
+    }
+
+
+def payout_accrual_summary(
+    investments: Iterable[Investment], *, as_of: date | None = None
+) -> dict[str, int]:
+    """Aggregate display-only accrual progress across active accounts."""
+    accrued = 0
+    daily_rate = 0
+    target = 0
+    for investment in investments:
+        progress = payout_accrual_for_investment(investment, as_of=as_of)
+        accrued += int(progress["accrued_cents"] or 0)
+        daily_rate += int(progress["daily_rate_cents"] or 0)
+        target += int(progress["target_cents"] or 0)
+    return {"accrued_cents": accrued, "daily_rate_cents": daily_rate, "target_cents": target}
+
+
 def upcoming_installments(
     investments: Iterable[Investment], *, limit: int = 6
 ) -> list[ScheduleItem]:

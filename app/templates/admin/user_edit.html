@@ -81,7 +81,7 @@
     </div>
     <p class="payout-forecast-note">
       Completed withdrawals have been marked paid. Pending withdrawal requests still need review and payment.
-      {{ tiers[user.tier_code].name }} pays {{ "${:,.2f}".format(tiers[user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[user.tier_code].monthly_return_inr) }} per month for {{ tiers[user.tier_code].term_months }} months, split on the 10th and 25th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus and add {{ daily_rate_cents|money }} per day.
+      {{ tiers[user.tier_code].name }} pays {{ "${:,.2f}".format(tiers[user.tier_code].monthly_return_usd_cents / 100) }} / ₹{{ "{:,.0f}".format(tiers[user.tier_code].monthly_return_inr) }} per month for {{ tiers[user.tier_code].term_months }} months, split on the 10th and 25th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus. Daily progress is a display-only breakdown of the same monthly return, not an extra credit.
       Affiliate commissions are credited when an affiliate's deposit is verified, at this user's tier rates:
       {% for level in referral.by_level %}L{{ level.level }} {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
     </p>
@@ -158,13 +158,11 @@
       {% if upcoming_payments %}
       <div class="table-wrap payout-forecast-table-wrap">
         <table class="data-table payout-forecast-table">
-          <thead><tr><th>Payout date</th><th>Verified deposits</th><th>Daily growth rate</th><th>Estimated installment and growth</th><th>Status</th></tr></thead>
+          <thead><tr><th>Payout date</th><th>Scheduled installment</th><th>Status</th></tr></thead>
           <tbody>
             {% for payment in upcoming_payments %}
             <tr>
               <td class="cell-date">{{ payment.date|date("%b %d, %Y") }} · {{ payment.run }}</td>
-              <td class="cell-amount">{{ payment.deposit_count }}</td>
-              <td class="cell-amount">{{ payment.daily_credit_cents|money }} / day</td>
               <td class="cell-amount"><strong class="amount positive">{{ payment.total_cents|money }}</strong><br><small>{{ payment.total_cents|money_inr }}</small></td>
               <td><span class="chip">Estimate</span></td>
             </tr>
@@ -175,7 +173,7 @@
       {% else %}<p class="admin-payout-empty">No future payout runs.</p>{% endif %}
     </div>
     <p class="payout-forecast-disclaimer">
-      Daily credits and scheduled account payouts are applied when the user next opens the site. The forecast assumes no new deposits or future affiliate activity; pending withdrawals still require review.
+      Scheduled installments are shown on the 10th and 25th. Daily progress is display-only and is included in the scheduled installment; pending withdrawals still require review.
     </p>
   </section>
 </div>

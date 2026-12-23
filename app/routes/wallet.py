@@ -41,8 +41,8 @@ def _wallet_context(
     )
     for account in accounts.values():
         account["withdrawable"] = (
-            max(0, min(account["available"], totals["available_cents"]))
-            if account["daily"] >= account["required"] else 0
+            max(0, min(account["available"], account["payout_limit"], totals["available_cents"]))
+            if today.day in WITHDRAWAL_REQUEST_DAYS and account["available"] > 0 else 0
         )
     addresses = available_deposit_addresses()
     if deposit_form is None:
@@ -50,7 +50,7 @@ def _wallet_context(
     return {
         "totals": totals,
         "withdrawal_accounts": accounts.values(),
-        "has_eligible_account": any(a["daily"] >= a["required"] for a in accounts.values()),
+        "has_eligible_account": any(a["withdrawable"] > 0 for a in accounts.values()),
         "affiliate_available": max(0, min(affiliate, totals["available_cents"])),
         "withdrawal_open": today.day in WITHDRAWAL_REQUEST_DAYS,
         "next_withdrawal_window": next_window,

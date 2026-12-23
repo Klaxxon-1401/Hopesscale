@@ -33,7 +33,7 @@ financial record.
 
 ```mermaid
 flowchart TD
-    T[Tenant: Meridian Circle] --> U1[User: Alex / owner]
+    T[Tenant: Hopesscale] --> U1[User: Alex / owner]
     T --> U2[User: Maya / investor]
     T --> U3[User: Priya / investor]
     U1 --> W1[Wallet]

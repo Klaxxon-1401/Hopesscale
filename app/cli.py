@@ -95,8 +95,49 @@ def change_admin_email_command(current_email: str, new_email: str, confirm: str)
     db.session.commit()
     click.echo(f"Admin sign-in email changed to {new_email}. Password unchanged.")
 
+@click.command("set-admin-password")
+@with_appcontext
+def set_admin_password_command() -> None:
+    """Set a private password for the single Hopesscale administrator."""
+    admin_email = "admin@hopesscale.com"
+    admin = db.session.scalar(
+        select(User).where(User.email == admin_email, User.role == "admin")
+    )
+    if admin is None:
+        raise click.ClickException(
+            "admin@hopesscale.com was not found. Initialise the local demo database first."
+        )
+
+    other_admin = db.session.scalar(
+        select(User.id).where(User.role == "admin", User.id != admin.id).limit(1)
+    )
+    if other_admin is not None:
+        raise click.ClickException(
+            "More than one administrator exists. No password was changed; review admin accounts first."
+        )
+
+    password = click.prompt(
+        "New password for admin@hopesscale.com",
+        hide_input=True,
+        confirmation_prompt=True,
+    )
+    minimum = int(current_app.config.get("MIN_PASSWORD_LENGTH", 12))
+    if len(password) < minimum:
+        raise click.ClickException(f"Use at least {minimum} characters.")
+    if len(password) > 128:
+        raise click.ClickException("Password must be 128 characters or fewer.")
+    if password.casefold() in {
+        "password1234", "passwordpassword", "qwertyuiop12", "letmein123456", "123456789012"
+    }:
+        raise click.ClickException("That password is too common. Choose a stronger one.")
+
+    admin.set_password(password)
+    db.session.commit()
+    click.echo("Administrator password updated. It was not displayed or stored in the source code.")
+
+
 @click.command("init-db")
-@click.option("--seed", is_flag=True, help="Create the fictional Meridian Circle demo workspace.")
+@click.option("--seed", is_flag=True, help="Create the Hopesscale local demo workspace.")
 @with_appcontext
 def init_db_command(seed: bool) -> None:
     """Create tables for a fresh local SQLite database.
@@ -110,7 +151,7 @@ def init_db_command(seed: bool) -> None:
     if seed:
         created = seed_demo()
         if created:
-            click.echo("Demo workspace seeded. Sign in with alex@sigma.demo.")
+            click.echo("Hopesscale demo workspace seeded. Set the administrator password with: flask --app run.py set-admin-password")
         else:
             click.echo("Demo workspace already exists; top-up check running.")
         # Repairs databases seeded by older releases (e.g. a missing admin
@@ -284,6 +325,7 @@ def ensure_tier_columns() -> None:
 
 
 def register_cli(app) -> None:
+    app.cli.add_command(set_admin_password_command)
     app.cli.add_command(wipe_test_users_command)
     app.cli.add_command(change_admin_email_command)
     app.cli.add_command(init_db_command)

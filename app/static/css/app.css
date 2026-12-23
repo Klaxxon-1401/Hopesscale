@@ -1278,6 +1278,32 @@ input[type="password"]::-ms-reveal {
   .hero-features li + li { border-inline-start: 0; border-block-start: 1px solid var(--line); }
 }
 
+.dashboard-breakdown-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 18px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.dashboard-breakdown-rows b {
+  color: var(--bone-dim);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dashboard-breakdown-total {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--bone);
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .dashboard-breakdown-rows { gap: 8px 12px; font-size: var(--text-xs); }
+}
+
 .dashboard-distribution {
   margin-bottom: var(--space-xl);
 }

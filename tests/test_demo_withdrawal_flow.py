@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 from sqlalchemy import select
@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.extensions import db
 from app.models import Investment, Transaction
 from app.services.wallet import withdrawal_sources
+from app.services.ledger import credit
 from app.utils import add_months
 from tests.conftest import fund_wallet, login, make_user
 
@@ -17,15 +18,26 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     admin = make_user(email="reviewer@example.com")
     admin.role = "admin"
     db.session.commit()
+    fixed_account_day = date(2027, 1, 1)
+    monkeypatch.setattr("app.services.investments.utc_today", lambda: fixed_account_day)
     fund_wallet(member, 100_000)
     fund_wallet(member, 100_000)
     fund_wallet(affiliate, 100_000)
     first, second = db.session.scalars(select(Investment).where(
         Investment.user_id == member.id).order_by(Investment.created_at)).all()
-    day = date.today().replace(day=window_day)
-    for account, days in [(first, 17), (second, 0)]:
-        deposit = account.source_deposit
-        deposit.details = {**deposit.details, "daily_growth_starts_on": (day - timedelta(days=days)).isoformat()}
+    day = date(2027, 1, window_day)
+    # A scheduled installment, not a daily-credit threshold, makes this
+    # account eligible for a withdrawal request on the payout date.
+    scheduled_amount = first.monthly_return_cents // 2
+    credit(
+        wallet=member.wallet,
+        amount_cents=scheduled_amount,
+        kind="return",
+        description="Test scheduled installment",
+        investment_id=first.id,
+        details={"scheduled_on": day.isoformat(), "installment_number": 1},
+        idempotency_key=f"test-scheduled-payout-{window_day}",
+    )
     db.session.commit()
     today = day
     monkeypatch.setattr("app.services.wallet.utc_today", lambda: today)
@@ -38,17 +50,19 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     next_window = day.replace(day=25) if window_day == 10 else add_months(day.replace(day=10), 1)
     assert next_window.strftime("%b %d, %Y").encode() in wallet.data
     assert b"Requests open today" in wallet.data
-    assert b"$70.67 to unlock" in wallet.data
-    assert b"available for withdrawal before the fee" in wallet.data
-    assert b"Affiliate balance available for withdrawal: $30.00" in wallet.data
+    assert b"Daily progress tracks the next installment" in wallet.data
+    assert b"scheduled payout available before the fee" in wallet.data
+    assert b"Spot bonus and referral balance available: $130.00" in wallet.data
     dashboard = client.get("/dashboard")
     assert dashboard.status_code == 200
     assert b"Payment schedule" in dashboard.data
+    assert b"Five-level commission summary" in dashboard.data
+    assert b"$2,191.90" in dashboard.data
     assert b"Next 12 months" in dashboard.data
     assert b"Scheduled credits to your wallet" not in dashboard.data
     rows, commissions = withdrawal_sources(member)
-    assert rows[str(first.id)]["daily"] == 7794
-    assert commissions == 3000
+    assert 0 <= rows[str(first.id)]["daily"] <= rows[str(first.id)]["required"]
+    assert commissions == 13000
     available = rows[str(first.id)]["available"]
     form = dict(account_id=str(first.id), amount=f"{available / 100:.2f}",
                 network="bsc", destination_address="0x" + "cd" * 20,

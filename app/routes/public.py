@@ -46,4 +46,4 @@ def healthz():
     except Exception:  # pragma: no cover - only hit when the DB is down
         db.session.rollback()
         return jsonify({"status": "unavailable"}), 503
-    return jsonify({"status": "ok", "service": "sigma-investments"})
+    return jsonify({"status": "ok", "service": "hopesscale"})

@@ -19,6 +19,8 @@ from app.services.wallet import (
     request_withdrawal,
     wallet_totals,
 )
+from app.services.investments import investment_schedule, payout_accrual_for_investment
+from app.services.ledger import credit
 
 from .conftest import fund_wallet, login, make_user
 
@@ -77,10 +79,16 @@ def eligible_account(monkeypatch):
     user = make_user(email="withdraw@example.com")
     deposit = fund_wallet(user, 100_000)
     day = date(2027, 1, 10)
-    deposit.details = {
-        **deposit.details,
-        "daily_growth_starts_on": (day - timedelta(days=17)).isoformat(),
-    }
+    account = db.session.get(Investment, deposit.investment_id)
+    credit(
+        wallet=user.wallet,
+        amount_cents=account.monthly_return_cents // 2,
+        kind="return",
+        description="Test scheduled installment",
+        investment_id=account.id,
+        details={"scheduled_on": day.isoformat(), "installment_number": 1},
+        idempotency_key="test-eligible-account-scheduled-payout",
+    )
     db.session.commit()
     monkeypatch.setattr("app.services.wallet.utc_today", lambda: day)
     credit_due_deposit_growth(user=user, as_of=day)
@@ -115,7 +123,7 @@ def test_withdrawal_reserves_and_rejection_refunds(app, eligible_account):
 def test_withdrawal_cannot_exceed_available_balance(app, eligible_account):
     user, account_id = eligible_account
     before = wallet_totals(user)["available_cents"]
-    with pytest.raises(ServiceError, match="cannot cover"):
+    with pytest.raises(ServiceError, match="cannot exceed one scheduled"):
         request_withdrawal(
             user=user, account_id=account_id, amount_cents=before,
             network="bsc", destination_address="0x" + "cd" * 20,
@@ -193,19 +201,37 @@ def test_deposit_uses_only_the_configured_receiving_address(app, client):
     assert db.session.scalar(select(func.count(Transaction.id))) == 1
 
 
-def test_each_verified_deposit_adds_one_daily_credit(app, client):
+def test_daily_breakdown_is_display_only_and_not_double_credited(app, client, monkeypatch):
     user = make_user(email="daily-wallet-growth@example.com")
-    deposit = fund_wallet(user, 100_000)
-    today = deposit.settled_at.date()
-    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 419
-    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 0
+    start_day = date(2027, 1, 5)
+    monkeypatch.setattr("app.services.investments.utc_today", lambda: start_day)
+    first_deposit = fund_wallet(user, 100_000)
+    second_deposit = fund_wallet(user, 100_000)
+    first_account = db.session.get(Investment, first_deposit.investment_id)
+    second_account = db.session.get(Investment, second_deposit.investment_id)
 
-    fund_wallet(user, 100_000)
-    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 419
-    assert credit_due_deposit_growth(user=user, as_of=today)["credited_cents"] == 0
-    assert credit_due_deposit_growth(user=user, as_of=today + timedelta(days=1))["credited_cents"] == 866
+    first_item = investment_schedule(first_account, include_paid=True)[0]
+    as_of = first_account.start_on + timedelta(days=1)
+    expected_daily = (first_account.monthly_return_cents + 15) // 30
+    progress = payout_accrual_for_investment(first_account, as_of=as_of)
+    assert progress["target_cents"] == first_item.amount_cents
+    assert progress["daily_rate_cents"] == expected_daily
+    assert progress["accrued_cents"] > 0
 
+    result = credit_due_deposit_growth(user=user, as_of=as_of)
+    assert result == {"credited_days": 0, "credited_cents": 0}
+    return_rows = db.session.scalars(select(Transaction).where(
+        Transaction.user_id == user.id,
+        Transaction.kind == "return",
+    )).all()
+    assert not any((row.details or {}).get("credit_type") == "daily_deposit_growth" for row in return_rows)
+
+    monkeypatch.setattr("app.services.investments.utc_today", lambda: as_of)
     login(client, user.email)
     dashboard = client.get("/dashboard")
-    assert b"$8.66" in dashboard.data
-    assert b"$4.19/day" in dashboard.data
+    assert dashboard.status_code == 200
+    assert b"Daily return progress" in dashboard.data
+    assert b"$8.26 estimated per day" in dashboard.data
+    assert b"Five-level commission summary" in dashboard.data
+    assert b"Daily accrual is a display-only breakdown" in dashboard.data
+    assert b"Total account value to date" in dashboard.data

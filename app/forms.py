@@ -109,6 +109,30 @@ class LoginForm(FlaskForm):
     submit = SubmitField("Sign in")
 
 
+class ForgotPasswordForm(FlaskForm):
+    email = StringField(
+        "Email address",
+        filters=[_strip],
+        validators=[DataRequired(), Email(), Length(max=255)],
+    )
+    submit = SubmitField("Send reset link")
+
+
+class ResetPasswordForm(FlaskForm):
+    password = PasswordField(
+        "New password",
+        validators=[DataRequired(), Length(min=12, max=128, message="Use 12–128 characters.")],
+    )
+    confirm_password = PasswordField(
+        "Confirm new password",
+        validators=[
+            DataRequired(),
+            EqualTo("password", message="Passwords do not match."),
+        ],
+    )
+    submit = SubmitField("Update password")
+
+
 class AdminUserForm(FlaskForm):
     """Account fields an administrator may edit without rewriting the ledger."""
 

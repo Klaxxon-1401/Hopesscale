@@ -1,12 +1,12 @@
 databases:
-  - name: sigma-investments-demo-db
+  - name: hopesscale-db
     plan: free
-    databaseName: sigma_demo
-    user: sigma_demo
+    databaseName: hopesscale
+    user: hopesscale
 
 services:
   - type: web
-    name: sigma-investments-demo
+    name: hopesscale
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt -r requirements-postgres.txt
@@ -17,7 +17,7 @@ services:
         value: demo
       - key: DATABASE_URL
         fromDatabase:
-          name: sigma-investments-demo-db
+          name: hopesscale-db
           property: connectionString
       - key: SECRET_KEY
         generateValue: true

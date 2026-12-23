@@ -13,7 +13,6 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .cli import register_cli
 from .config import BASE_DIR, CONFIG_MAP
 from .constants import (
-    DAILY_GROWTH_CENTS_PER_DEPOSIT,
     NETWORK_CHOICES,
     NETWORKS,
     PLANS,
@@ -99,12 +98,10 @@ def _register_hooks(app: Flask) -> None:
     app.before_request(load_logged_in_user)
 
     @app.before_request
-    def accrue_deposit_growth():
+    def settle_due_scheduled_returns():
         if g.get("user") is not None:
-            from .services.wallet import credit_due_deposit_growth
             from .services.investments import credit_due_returns
 
-            credit_due_deposit_growth(user=g.user)
             credit_due_returns(tenant_id=g.user.tenant_id, user_id=g.user.id)
 
     @app.before_request
@@ -154,7 +151,6 @@ def _register_template_helpers(app: Flask) -> None:
             "network_choices": NETWORK_CHOICES,
             "transaction_kind_labels": TRANSACTION_KIND_LABELS,
             "transaction_status_labels": TRANSACTION_STATUS_LABELS,
-            "daily_rate_cents": DAILY_GROWTH_CENTS_PER_DEPOSIT,
             "app_name": app.config["APP_NAME"],
             "support_email": app.config["SUPPORT_EMAIL"],
             "current_year": datetime.now(timezone.utc).year,

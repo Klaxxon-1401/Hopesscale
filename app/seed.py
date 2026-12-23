@@ -6,6 +6,7 @@ tenant scoping, referral graph and ledger state transitions end-to-end.
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import datetime, time, timedelta, timezone
 
@@ -37,23 +38,23 @@ from .services.wallet import (
 from .utils import add_months, utc_today
 
 DEMO_PEOPLE = (
-    ("Admin User", "admin@hopesscale.com", None, "admin"),
-    ("Alex Morgan", "alex@sigma.demo", None, ""),
-    ("Maya Chen", "maya@sigma.demo", "alex@sigma.demo", "meridian"),
-    ("Jonas Reed", "jonas@sigma.demo", "maya@sigma.demo", "foundation"),
-    ("Priya Shah", "priya@sigma.demo", "jonas@sigma.demo", "meridian"),
-    ("Leo Park", "leo@sigma.demo", "priya@sigma.demo", "summit"),
-    ("Noor Haddad", "noor@sigma.demo", "leo@sigma.demo", "foundation"),
-    ("Elena Rossi", "elena@sigma.demo", "noor@sigma.demo", "meridian"),
+    ("Hopesscale Administrator", "admin@hopesscale.com", None, "admin"),
+    ("Alex Morgan", "alex@hopesscale.test", None, ""),
+    ("Maya Chen", "maya@hopesscale.test", "alex@hopesscale.test", "meridian"),
+    ("Jonas Reed", "jonas@hopesscale.test", "maya@hopesscale.test", "foundation"),
+    ("Priya Shah", "priya@hopesscale.test", "jonas@hopesscale.test", "meridian"),
+    ("Leo Park", "leo@hopesscale.test", "priya@hopesscale.test", "summit"),
+    ("Noor Haddad", "noor@hopesscale.test", "leo@hopesscale.test", "foundation"),
+    ("Elena Rossi", "elena@hopesscale.test", "noor@hopesscale.test", "meridian"),
 )
 
 # These are the complete set of legacy fixture identities that the explicit
 # reset command may remove. The administrator identity is deliberately omitted.
 LEGACY_DEMO_MEMBER_EMAILS = (
-    "alex@sigma.demo", "maya@sigma.demo", "jonas@sigma.demo", "priya@sigma.demo",
-    "leo@sigma.demo", "noor@sigma.demo", "elena@sigma.demo", "sam@sigma.demo",
-    "tessa@sigma.demo", "malik@sigma.demo", "hana@sigma.demo", "ravi@sigma.demo",
-    "sofia@sigma.demo", "ethan@sigma.demo",
+    "alex@hopesscale.test", "maya@hopesscale.test", "jonas@hopesscale.test", "priya@hopesscale.test",
+    "leo@hopesscale.test", "noor@hopesscale.test", "elena@hopesscale.test", "sam@hopesscale.test",
+    "tessa@hopesscale.test", "malik@hopesscale.test", "hana@hopesscale.test", "ravi@hopesscale.test",
+    "sofia@hopesscale.test", "ethan@hopesscale.test",
 )
 
 # display email, plan, amount in whole dollars, start months ago, deposit dollars
@@ -62,23 +63,23 @@ LEGACY_DEMO_MEMBER_EMAILS = (
 # backdated position opened.
 DEMO_JOINED_MONTHS_AGO = {
     "admin@hopesscale.com": 12,
-    "alex@sigma.demo": 12,
-    "maya@sigma.demo": 10,
-    "jonas@sigma.demo": 9,
-    "priya@sigma.demo": 8,
-    "leo@sigma.demo": 7,
-    "noor@sigma.demo": 6,
-    "elena@sigma.demo": 5,
+    "alex@hopesscale.test": 12,
+    "maya@hopesscale.test": 10,
+    "jonas@hopesscale.test": 9,
+    "priya@hopesscale.test": 8,
+    "leo@hopesscale.test": 7,
+    "noor@hopesscale.test": 6,
+    "elena@hopesscale.test": 5,
 }
 
 DEMO_ACCOUNT_AGES = {
-    "alex@sigma.demo": 4,
-    "maya@sigma.demo": 5,
-    "jonas@sigma.demo": 2,
-    "priya@sigma.demo": 3,
-    "leo@sigma.demo": 2,
-    "noor@sigma.demo": 1,
-    "elena@sigma.demo": 0,
+    "alex@hopesscale.test": 4,
+    "maya@hopesscale.test": 5,
+    "jonas@hopesscale.test": 2,
+    "priya@hopesscale.test": 3,
+    "leo@hopesscale.test": 2,
+    "noor@hopesscale.test": 1,
+    "elena@hopesscale.test": 0,
 }
 
 
@@ -106,22 +107,23 @@ def seed_demo() -> bool:
     if not current_app.config.get("DEMO_MODE"):
         raise RuntimeError("Refusing to seed demo data outside DEMO_MODE.")
 
-    existing = db.session.scalar(select(Tenant).where(Tenant.slug == "meridian-circle"))
+    existing = db.session.scalar(select(Tenant).where(Tenant.slug == "hopesscale"))
     if existing is not None:
         return False
 
-    password = current_app.config["DEMO_PASSWORD"]
+    password = current_app.config["DEMO_MEMBER_PASSWORD"]
     users: dict[str, User] = {}
 
     for index, (name, email, referred_by_email, seed_role) in enumerate(DEMO_PEOPLE):
         referrer = users.get(referred_by_email) if referred_by_email else None
+        user_password = secrets.token_urlsafe(32) if seed_role == "admin" else password
         result = register_user(
             full_name=name,
             email=email,
-            password=password,
-            workspace_name="Meridian Circle",
+            password=user_password,
+            workspace_name="Hopesscale",
             referral_code=referrer.referral_code if referrer else "",
-            user_agent="sigma-demo-seed",
+            user_agent="hopesscale-demo-seed",
         )
         users[email] = result.user
 
@@ -133,7 +135,7 @@ def seed_demo() -> bool:
             deposit = _fund_demo_account(result.user, index)
             _backdate_transaction(deposit, months_ago=DEMO_ACCOUNT_AGES[email])
 
-    alex = users["alex@sigma.demo"]
+    alex = users["alex@hopesscale.test"]
     # Backdate registrations and referral edges first. A referrer must exist
     # before the invited member, and both must predate the member's positions.
     for email, months_ago in DEMO_JOINED_MONTHS_AGO.items():
@@ -240,16 +242,16 @@ DEMO_SAMPLE_KEYS = {
 # ledger entries created through the same request and admin confirmation flow
 # used by the app, with clearly marked demo external references.
 DEMO_PAID_WITHDRAWAL_SAMPLES = (
-    ("alex@sigma.demo", (5_000, 2_500)),
-    ("maya@sigma.demo", (5_000, 2_500)),
-    ("jonas@sigma.demo", (5_000, 2_500)),
-    ("priya@sigma.demo", (5_000, 2_500)),
-    ("leo@sigma.demo", (5_000, 2_500)),
+    ("alex@hopesscale.test", (5_000, 2_500)),
+    ("maya@hopesscale.test", (5_000, 2_500)),
+    ("jonas@hopesscale.test", (5_000, 2_500)),
+    ("priya@hopesscale.test", (5_000, 2_500)),
+    ("leo@hopesscale.test", (5_000, 2_500)),
 )
 
 
 def _demo_operations_user(tenant: Tenant) -> User | None:
-    user = db.session.scalar(select(User).where(User.email == "alex@sigma.demo"))
+    user = db.session.scalar(select(User).where(User.email == "alex@hopesscale.test"))
     if user is not None:
         return user
     return db.session.scalar(
@@ -338,7 +340,7 @@ def _ensure_demo_paid_withdrawals() -> list[str]:
                     transaction = admin_confirm_withdrawal(
                         transaction_id=transaction.id,
                         external_tx_id=f"DEMO-PAYOUT-{local_part.upper()}-{slot}",
-                        admin_email="demo-operations@sigma.demo",
+                        admin_email="demo-operations@hopesscale.test",
                     )
                 except ServiceError:
                     db.session.rollback()
@@ -372,7 +374,7 @@ def ensure_demo_operations() -> dict[str, list[str]]:
     if not current_app.config.get("DEMO_MODE"):
         raise RuntimeError("Refusing to seed demo operations outside DEMO_MODE.")
 
-    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "meridian-circle"))
+    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "hopesscale"))
     if tenant is None:
         return {"created": []}
 
@@ -424,7 +426,7 @@ def create_demo_operations() -> dict[str, list[str]]:
     if not current_app.config.get("DEMO_MODE"):
         raise RuntimeError("Refusing to seed demo operations outside DEMO_MODE.")
 
-    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "meridian-circle"))
+    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "hopesscale"))
     if tenant is None:
         return {"created": []}
     user = _demo_operations_user(tenant)
@@ -452,7 +454,7 @@ def create_demo_operations() -> dict[str, list[str]]:
 def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]]:
     """Create or repair demo sign-in accounts on an existing database.
 
-    ``seed_demo`` is a one-shot bootstrap: once the Meridian Circle tenant
+    ``seed_demo`` is a one-shot bootstrap: once the Hopesscale tenant
     exists it returns early, so accounts added to ``DEMO_PEOPLE`` by later
     releases never reach a database seeded by an older build (this is how the
     hosted admin account went missing). This routine is idempotent and safe to
@@ -465,13 +467,13 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
     if not current_app.config.get("DEMO_MODE"):
         raise RuntimeError("Refusing to prepare demo accounts outside DEMO_MODE.")
 
-    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "meridian-circle"))
+    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "hopesscale"))
     if tenant is None:
         # Fresh database: the full seed already creates every demo account.
         seed_demo()
         return {"created": [email for _n, email, _r, _s in DEMO_PEOPLE], "repaired": []}
 
-    password = current_app.config["DEMO_PASSWORD"]
+    password = current_app.config["DEMO_MEMBER_PASSWORD"]
     created: list[str] = []
     repaired: list[str] = []
     users: dict[str, User] = {}
@@ -495,7 +497,9 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
                 role=role,
                 referral_code=_unique_referral_code(),
             )
-            user.set_password(password)
+            user.set_password(
+                secrets.token_urlsafe(32) if seed_role == "admin" else password
+            )
             db.session.add(user)
             db.session.flush()
             newly_created.append(email)
@@ -519,10 +523,10 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
             if user.tenant is not None and user.tenant.status != "active":
                 user.tenant.status = "active"
                 changed = True
-            # Keep hosted demo credentials deterministic. Only re-hash when the
-            # configured demo password no longer matches, so unchanged boots
-            # do no unnecessary work.
-            if not user.check_password(password):
+            # Member demo credentials may be repaired deterministically. The
+            # administrator password is private and must never be reset by a
+            # demo-seeding or application-startup routine.
+            if seed_role != "admin" and not user.check_password(password):
                 user.set_password(password)
                 changed = True
             if changed:
@@ -583,7 +587,7 @@ def reset_demo_members() -> dict[str, list[str]]:
     if current_app.config.get("ENV_NAME") == "production":
         raise RuntimeError("Refusing to reset demo data in production.")
 
-    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "meridian-circle"))
+    tenant = db.session.scalar(select(Tenant).where(Tenant.slug == "hopesscale"))
     if tenant is None:
         seed_demo()
         return {"removed": [], **ensure_demo_accounts(preserve_admin=True)}

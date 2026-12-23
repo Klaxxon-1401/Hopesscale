@@ -1,1 +1,1 @@
-"""Test package for Sigma Investments."""
+"""Test package for Hopesscale."""

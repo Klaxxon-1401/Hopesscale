@@ -9,7 +9,7 @@ from flask import Blueprint, current_app, flash, g, redirect, render_template, r
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from ..constants import DAILY_GROWTH_CENTS_PER_DEPOSIT, PAYOUT_RUN_DAYS, TIERS
+from ..constants import PAYOUT_RUN_DAYS, TIERS
 from ..extensions import db
 from ..forms import AdminUserForm
 from ..models import (
@@ -23,7 +23,7 @@ from ..models import (
 )
 from ..security import admin_required
 from ..services.errors import ServiceError
-from ..services.investments import investment_schedule
+from ..services.investments import investment_schedule, payout_accrual_summary
 from ..services.payout_forecast import build_payout_forecast
 from ..services.referrals import get_referral_overview
 from ..utils import (
@@ -38,7 +38,6 @@ from ..services.wallet import (
     admin_confirm_withdrawal,
     admin_reject_deposit,
     admin_reject_withdrawal,
-    credit_due_deposit_growth,
 )
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -108,12 +107,7 @@ def finance():
             )
         ).all()
     )
-    daily_deposit_count = sum(
-        1
-        for deposit in completed_deposits
-        if (deposit.details or {}).get("daily_growth_enabled")
-    )
-    daily_growth_cents = daily_deposit_count * DAILY_GROWTH_CENTS_PER_DEPOSIT
+    daily_progress_rate_cents = payout_accrual_summary(active_accounts)["daily_rate_cents"]
 
     wallets = list(db.session.scalars(select(Wallet)).all())
     wallet_available_cents = sum(wallet.available_balance_cents for wallet in wallets)
@@ -170,9 +164,7 @@ def finance():
         active_account_count=len(active_accounts),
         member_count=member_count,
         completed_deposit_count=len(completed_deposits),
-        daily_deposit_count=daily_deposit_count,
-        daily_growth_cents=daily_growth_cents,
-        daily_rate_cents=DAILY_GROWTH_CENTS_PER_DEPOSIT,
+        daily_progress_rate_cents=daily_progress_rate_cents,
         wallet_available_cents=wallet_available_cents,
         wallet_reserved_cents=wallet_reserved_cents,
         pending_deposit_cents=pending_deposit_cents,
@@ -454,7 +446,6 @@ def edit_user(user_id: uuid.UUID):
                 flash(f"Updated account details for {user.full_name}.", "success")
                 return redirect(url_for("admin.users"))
 
-    credit_due_deposit_growth(user=user)
     referral = get_referral_overview(user)
     payout_forecast = build_payout_forecast(user=user)
     tier_accounts = list(db.session.scalars(
@@ -490,8 +481,6 @@ def edit_user(user_id: uuid.UUID):
                     "date": payment_date,
                     "run": payment_date.strftime("%b %d"),
                     "total_cents": amount,
-                    "daily_credit_cents": row["daily_credit_cents"],
-                    "deposit_count": row["deposit_count"],
                 }
             )
 

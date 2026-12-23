@@ -28,7 +28,7 @@ real money.
   tier snapshot,
   amount and payout schedule. Affiliate credits from that deposit go to the
   referrer's wallet.
-- Verified deposits also accrue $4.19 per deposit per day. Withdrawals include
+- The ₹13,000 monthly return is displayed as daily progress toward two ₹6,500 scheduled installments on the 10th and 25th; daily progress is not a separate ledger credit. Withdrawals include
   a 1% service fee; tier installments are scheduled on the 10th and 25th.
 - A scheduler entry point that settles due installments idempotently.
 - Immutable transaction ledger, referral commission audit table, and activity
@@ -49,17 +49,19 @@ After seeding, sign in with:
 
 | Account | Role | Email | Password |
 | --- | --- | --- | --- |
-| Admin User | Administrator | `admin@hopesscale.com` | `SigmaDemo!2026` |
-| Alex Morgan | Workspace owner | `alex@sigma.demo` | `SigmaDemo!2026` |
-| Maya Chen | Investor · direct invite | `maya@sigma.demo` | `SigmaDemo!2026` |
-| Jonas Reed | Investor · direct invite to Maya | `jonas@sigma.demo` | `SigmaDemo!2026` |
-| Priya Shah | Investor · second level from Maya | `priya@sigma.demo` | `SigmaDemo!2026` |
-| Leo Park | Investor · Level 3 from Maya | `leo@sigma.demo` | `SigmaDemo!2026` |
-| Noor Haddad | Investor · Level 4 from Maya | `noor@sigma.demo` | `SigmaDemo!2026` |
-| Elena Rossi | Investor · Level 5 from Maya | `elena@sigma.demo` | `SigmaDemo!2026` |
+| Alex Morgan | Workspace owner | `alex@hopesscale.test` | `HopesscaleDemo!2026` |
+| Maya Chen | Investor · direct invite | `maya@hopesscale.test` | `HopesscaleDemo!2026` |
+| Jonas Reed | Investor · direct invite to Maya | `jonas@hopesscale.test` | `HopesscaleDemo!2026` |
+| Priya Shah | Investor · second level from Maya | `priya@hopesscale.test` | `HopesscaleDemo!2026` |
+| Leo Park | Investor · Level 3 from Maya | `leo@hopesscale.test` | `HopesscaleDemo!2026` |
+| Noor Haddad | Investor · Level 4 from Maya | `noor@hopesscale.test` | `HopesscaleDemo!2026` |
+| Elena Rossi | Investor · Level 5 from Maya | `elena@hopesscale.test` | `HopesscaleDemo!2026` |
 
-All seven seeded customer accounts share the same demo password. The seeded workspace is
-**Meridian Circle** (`meridian-circle`). The referral chain is:
+The administrator account is **admin@hopesscale.com**. Its password is private and is
+set locally with `flask --app run.py set-admin-password`; it is never shared with demo members.
+The seven fictional member accounts below use the local-only `DEMO_MEMBER_PASSWORD`
+(default: `HopesscaleDemo!2026`). The seeded workspace is **Hopesscale** (`hopesscale`).
+The referral chain is:
 
 ```
 Alex → Maya → Jonas → Priya → Leo → Noor → Elena
@@ -67,7 +69,7 @@ Alex → Maya → Jonas → Priya → Leo → Noor → Elena
 
 This chain lets Alex and Maya each see five referral levels. Run
 `flask --app run.py reset-demo-members` to replace the seeded customer accounts
-and their activity while preserving the administrator account. The demo password comes from `DEMO_PASSWORD` and can be
+and their activity while preserving the administrator account. The demo password comes from `DEMO_MEMBER_PASSWORD` and can be
 overridden before seeding.
 
 ### Hopesscale plan
@@ -96,7 +98,7 @@ Requirements: Python **3.11+**, pip, and a terminal. SQLite is embedded, so no
 database server is needed for local development.
 
 ```bash
-cd sigma-investments
+cd hopesscale
 
 python -m venv .venv
 source .venv/bin/activate          # bash/zsh
@@ -109,6 +111,7 @@ python -m pip install -r requirements-dev.txt
 cp .env.example .env                # optional; defaults work out of the box
 
 flask --app run.py init-db --seed
+flask --app run.py set-admin-password
 flask --app run.py run --debug
 ```
 
@@ -127,11 +130,12 @@ the next visit may take about a minute to wake. Its free PostgreSQL database is
 temporary and expires after 30 days; export anything you want to keep before
 then. See [Render's free instance limits](https://render.com/docs/free).
 
-The local database is `instance/sigma.db`. To rebuild the demo from scratch:
+The local database is `instance/hopesscale.db`. To rebuild the demo from scratch:
 
 ```bash
-rm -f instance/sigma.db
+rm -f instance/hopesscale.db
 flask --app run.py init-db --seed
+flask --app run.py set-admin-password
 ```
 
 `init-db` uses `db.create_all()` for prototype convenience. Production should
@@ -170,7 +174,7 @@ See `.env.example` for the full list.
 | `SECRET_KEY` | dev placeholder | Session signing key; production requires 32+ characters |
 | `DATABASE_URL` | SQLite | SQLAlchemy URI; PostgreSQL in production |
 | `DEMO_MODE` | `true` locally, `false` on Render | Enables internal simulation helpers |
-| `DEMO_PASSWORD` | `SigmaDemo!2026` | Password used by seeded users |
+| `DEMO_MEMBER_PASSWORD` | `HopesscaleDemo!2026` | Local sample-member password only; never used for the administrator |
 | `SESSION_HOURS` | `8` | Absolute session lifetime |
 | `SESSION_COOKIE_SECURE` | `false` | Require HTTPS for the session cookie |
 | `TRUST_PROXY_HEADERS` | `false` | Honor `X-Forwarded-*` from a trusted proxy |
@@ -187,7 +191,7 @@ headers, secure cookies, and HTTPS, while leaving fictional demo workflows on.
 ## Architecture
 
 ```text
-sigma-investments/
+hopesscale/
 ├── app/
 │   ├── __init__.py          # app factory, hooks, template globals, errors
 │   ├── config.py            # environment configs + production validation
@@ -195,7 +199,7 @@ sigma-investments/
 │   ├── extensions.py        # SQLAlchemy, CSRF, limiter instances
 │   ├── forms.py             # WTForms validation
 │   ├── security.py          # sessions, login guard, CSP and headers
-│   ├── seed.py              # fictional Meridian Circle workspace
+│   ├── seed.py              # fictional Hopesscale workspace
 │   ├── cli.py               # init-db, seed-demo, ensure-demo, credit-returns
 │   ├── models/              # Tenant, User, Wallet, Investment, Transaction, Referral
 │   ├── services/            # auth, ledger, wallet, investments, referrals, payments
@@ -283,7 +287,7 @@ In production, call the CLI from a scheduler:
 
 ```cron
 # Every hour; the command is idempotent and catches up missed periods.
-0 * * * * cd /srv/sigma && .venv/bin/flask --app run.py credit-returns >> /var/log/sigma-returns.log 2>&1
+0 * * * * cd /srv/hopesscale && .venv/bin/flask --app run.py credit-returns >> /var/log/hopesscale-returns.log 2>&1
 ```
 
 For larger deployments, use Celery beat, Cloud Scheduler, or a queue worker and
@@ -353,7 +357,7 @@ edges upward with cycle protection and a hard five-level cap. Each payout has a 
 python -m pip install -r requirements.txt -r requirements-postgres.txt
 export APP_ENV=production
 export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-export DATABASE_URL="postgresql://sigma:password@db:5432/sigma"
+export DATABASE_URL="postgresql://hopesscale:password@db:5432/hopesscale"
 export DEMO_MODE=false
 export TRUST_PROXY_HEADERS=true
 export FORCE_HTTPS=true

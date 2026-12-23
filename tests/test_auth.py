@@ -181,6 +181,82 @@ def test_open_redirect_target_is_ignored(client):
     assert response.headers["Location"].endswith("/dashboard")
 
 
+
+def test_login_page_includes_forgot_password_link(client):
+    response = client.get("/login")
+    assert response.status_code == 200
+    assert b"Forgot password?" in response.data
+    assert b"/forgot-password" in response.data
+
+
+def test_password_reset_request_and_password_change(app, client):
+    user = make_user(email="reset@example.com")
+    response = client.post(
+        "/forgot-password",
+        data={"email": user.email},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"If an active Hopesscale account matches that email" in response.data
+
+    reset_url = app.extensions["password_reset_test_links"][user.email]
+    from urllib.parse import urlparse
+
+    reset_path = urlparse(reset_url).path
+    reset_page = client.get(reset_path)
+    assert reset_page.status_code == 200
+    assert b"Choose a new password" in reset_page.data
+
+    new_password = "NewSecurePassword!2026"
+    changed = client.post(
+        reset_path,
+        data={
+            "password": new_password,
+            "confirm_password": new_password,
+        },
+        follow_redirects=True,
+    )
+    assert changed.status_code == 200
+    assert b"Your password has been updated" in changed.data
+    assert user.check_password(new_password)
+    assert not user.check_password(DEFAULT_PASSWORD)
+
+    # A successfully used reset token is invalidated by the changed password hash.
+    reused = client.get(reset_path)
+    assert reused.status_code == 400
+
+    wrong_old_password = login(client, user.email, DEFAULT_PASSWORD)
+    assert wrong_old_password.status_code == 200
+    new_password_login = login(client, user.email, new_password)
+    assert new_password_login.status_code == 302
+
+
+def test_password_reset_unknown_email_does_not_reveal_account(client, app):
+    response = client.post(
+        "/forgot-password",
+        data={"email": "not-registered@example.com"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"If an active Hopesscale account matches that email" in response.data
+    assert "password_reset_test_links" not in app.extensions
+
+
+def test_password_reset_rejects_short_password(app, client):
+    user = make_user(email="short-reset@example.com")
+    client.post("/forgot-password", data={"email": user.email})
+    from urllib.parse import urlparse
+
+    reset_path = urlparse(app.extensions["password_reset_test_links"][user.email]).path
+    response = client.post(
+        reset_path,
+        data={"password": "short", "confirm_password": "short"},
+    )
+    assert response.status_code == 200
+    assert b"Use 12" in response.data
+    assert user.check_password(DEFAULT_PASSWORD)
+
+
 def test_protected_pages_require_session(client):
     response = client.get("/wallet")
     assert response.status_code == 302

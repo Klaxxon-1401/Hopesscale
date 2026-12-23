@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from flask import (
     Blueprint,
+    current_app,
     flash,
     g,
     redirect,
@@ -15,12 +16,17 @@ from flask import (
 from sqlalchemy import select
 
 from ..extensions import db, limiter
-from ..forms import LoginForm, SignupForm
+from ..forms import ForgotPasswordForm, LoginForm, ResetPasswordForm, SignupForm
 from ..models import User
 from ..security import end_session, load_logged_in_user, start_session
-from ..services.auth import authenticate_user, record_login, register_user
+from ..services.auth import _validate_password, authenticate_user, record_login, register_user
 from ..services.errors import ServiceError
-from ..utils import normalize_referral_code, safe_redirect_target
+from ..services.password_reset import (
+    get_user_from_password_reset_token,
+    make_password_reset_token,
+    send_password_reset_email,
+)
+from ..utils import normalize_email, normalize_referral_code, safe_redirect_target
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -123,6 +129,74 @@ def login():
         "auth/login.html",
         form=form,
         next_target=next_target or "",
+        active_page="login",
+    )
+
+
+@auth_bp.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def forgot_password():
+    """Request a time-limited password reset without disclosing account status."""
+    if g.user is not None:
+        return redirect(_home_for_user(g.user))
+
+    form = ForgotPasswordForm()
+    dev_reset_url = None
+    if form.validate_on_submit():
+        normalized_email = normalize_email(form.email.data)
+        user = db.session.scalar(select(User).where(User.email == normalized_email))
+        if user is not None and user.status == "active" and user.tenant.status == "active":
+            token = make_password_reset_token(user)
+            reset_url = url_for("auth.reset_password", token=token, _external=True)
+            send_password_reset_email(user.email, reset_url)
+            if current_app.config.get("ENV_NAME") == "development":
+                # Local-only convenience: no SMTP service is needed to test the flow.
+                dev_reset_url = reset_url
+        flash(
+            "If an active Hopesscale account matches that email, reset instructions will be available shortly.",
+            "success",
+        )
+
+    return render_template(
+        "auth/forgot_password.html",
+        form=form,
+        dev_reset_url=dev_reset_url,
+        active_page="login",
+    )
+
+
+@auth_bp.route("/reset-password/<token>", methods=["GET", "POST"])
+@limiter.limit("10 per hour", methods=["POST"])
+def reset_password(token: str):
+    """Accept a valid, time-limited reset token and replace the user's password."""
+    if g.user is not None:
+        return redirect(_home_for_user(g.user))
+
+    user = get_user_from_password_reset_token(token)
+    if user is None:
+        return render_template(
+            "auth/reset_password.html",
+            form=None,
+            invalid_token=True,
+            active_page="login",
+        ), 400
+
+    form = ResetPasswordForm()
+    if form.validate_on_submit():
+        try:
+            _validate_password(form.password.data)
+        except ServiceError as exc:
+            form.password.errors.append(exc.message)
+        else:
+            user.set_password(form.password.data)
+            db.session.commit()
+            flash("Your password has been updated. Please sign in.", "success")
+            return redirect(url_for("auth.login"))
+
+    return render_template(
+        "auth/reset_password.html",
+        form=form,
+        invalid_token=False,
         active_page="login",
     )
 

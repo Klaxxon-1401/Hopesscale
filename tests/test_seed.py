@@ -39,12 +39,14 @@ def test_ensure_demo_accounts_creates_missing_admin(app):
     assert admin is not None
     assert admin.role == "admin"
     assert admin.status == "active"
-    assert admin.tenant.slug == "meridian-circle"
+    assert admin.tenant.slug == "hopesscale"
     assert admin.wallet is not None
-    assert authenticate_user(ADMIN_EMAIL, app.config["DEMO_PASSWORD"]) is not None
+    # An admin is created with a random initial password, never the shared
+    # member-demo password. Set the private password via the CLI command.
+    assert authenticate_user(ADMIN_EMAIL, app.config["DEMO_MEMBER_PASSWORD"]) is None
 
 
-def test_ensure_demo_accounts_repairs_role_and_password(app):
+def test_ensure_demo_accounts_repairs_role_without_resetting_admin_password(app):
     assert seed_demo() is True
     admin = db.session.scalar(select(User).where(User.email == ADMIN_EMAIL))
     admin.role = "investor"
@@ -55,7 +57,17 @@ def test_ensure_demo_accounts_repairs_role_and_password(app):
 
     assert ADMIN_EMAIL in result["repaired"]
     assert admin.role == "admin"
-    assert authenticate_user(ADMIN_EMAIL, app.config["DEMO_PASSWORD"]) is not None
+    assert authenticate_user(ADMIN_EMAIL, "DifferentPassword!2026") is not None
+    assert authenticate_user(ADMIN_EMAIL, app.config["DEMO_MEMBER_PASSWORD"]) is None
+
+
+def test_set_admin_password_command(app, monkeypatch):
+    assert seed_demo() is True
+    monkeypatch.setattr("app.cli.click.prompt", lambda *args, **kwargs: "PrivateAdmin!2026")
+    result = app.test_cli_runner().invoke(args=["set-admin-password"])
+    assert result.exit_code == 0, result.output
+    assert authenticate_user(ADMIN_EMAIL, "PrivateAdmin!2026") is not None
+    assert authenticate_user(ADMIN_EMAIL, app.config["DEMO_MEMBER_PASSWORD"]) is None
 
 
 def test_ensure_demo_accounts_is_idempotent(app):
@@ -78,13 +90,13 @@ def test_login_page_does_not_expose_seeded_credentials(app, client):
 
     assert response.status_code == 200
     assert ADMIN_EMAIL.encode() not in response.data
-    assert app.config["DEMO_PASSWORD"].encode() not in response.data
+    assert app.config["DEMO_MEMBER_PASSWORD"].encode() not in response.data
     assert ADMIN_EMAIL in {person[1] for person in DEMO_PEOPLE}
 
 
 def test_ensure_demo_accounts_preserves_balances(app):
     assert seed_demo() is True
-    alex = db.session.scalar(select(User).where(User.email == "alex@sigma.demo"))
+    alex = db.session.scalar(select(User).where(User.email == "alex@hopesscale.test"))
     before = alex.wallet.available_balance_cents
     assert before > 0
 

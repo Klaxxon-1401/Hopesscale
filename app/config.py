@@ -26,7 +26,7 @@ def _database_uri() -> str:
     """Return a SQLAlchemy URI, normalising hosted PostgreSQL URLs."""
     uri = os.getenv("DATABASE_URL", "").strip()
     if not uri:
-        return f"sqlite:///{BASE_DIR / 'instance' / 'sigma.db'}"
+        return f"sqlite:///{BASE_DIR / 'instance' / 'hopesscale.db'}"
     if uri.startswith("postgres://"):
         uri = uri.replace("postgres://", "postgresql://", 1)
     if uri.startswith("postgresql://"):
@@ -55,7 +55,7 @@ class Config:
     }
 
     # ------------------------------------------------------------- session
-    SESSION_COOKIE_NAME = "sigma_session"
+    SESSION_COOKIE_NAME = "hopesscale_session"
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", False)
     SESSION_COOKIE_SAMESITE = "Lax"
@@ -79,10 +79,20 @@ class Config:
     RATELIMIT_DEFAULT = os.getenv("RATELIMIT_DEFAULT", "300 per hour")
     MIN_PASSWORD_LENGTH = 12
 
+    # ------------------------------------------------------- password reset
+    PASSWORD_RESET_TOKEN_MAX_AGE = int(os.getenv("PASSWORD_RESET_TOKEN_MAX_AGE", "1800"))
+    MAIL_SERVER = os.getenv("MAIL_SERVER", "").strip()
+    MAIL_PORT = int(os.getenv("MAIL_PORT", "587"))
+    MAIL_USE_TLS = _env_bool("MAIL_USE_TLS", True)
+    MAIL_USE_SSL = _env_bool("MAIL_USE_SSL", False)
+    MAIL_USERNAME = os.getenv("MAIL_USERNAME", "").strip()
+    MAIL_PASSWORD = os.getenv("MAIL_PASSWORD", "")
+    MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", "").strip()
+
     # ---------------------------------------------------------- demo / ops
     # Destructive simulation endpoints are available only while this is true.
     DEMO_MODE = _env_bool("DEMO_MODE", True)
-    DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "SigmaDemo!2026")
+    DEMO_MEMBER_PASSWORD = os.getenv("DEMO_MEMBER_PASSWORD", "HopesscaleDemo!2026")
     WITHDRAWAL_MIN_CENTS = 2_500       # $25.00
 
     # Public receiving addresses supplied by the operator for each network.

@@ -8,7 +8,7 @@
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Account overview</span>
     <h1>{{ "Welcome" if first_dashboard_visit else "Welcome back" }}, <em>{{ current_user.first_name }}.</em></h1>
-    <p>Track your investments, daily credits and referrals.</p>
+    <p>Track your deposit, scheduled return progress and five-level referral commissions.</p>
   </div>
   <div class="page-actions">
     <a class="button button-primary" href="{{ url_for('wallet.index') }}#deposit">{{ icon("plus", 16) }} New account</a>
@@ -18,55 +18,87 @@
 {% if totals.pending_cents or pending_requests %}
 <div class="inline-notice">
   <span class="inline-notice-icon">{{ icon("clock", 17) }}</span>
-  <p><strong>{{ pending_requests }} request{{ "s" if pending_requests != 1 }} need review.</strong> Deposits wait for confirmation. Withdrawal amounts stay on hold until reviewed.</p>
+  <p><strong>{{ pending_requests }} request{{ "s" if pending_requests != 1 }} need review.</strong> Deposits wait for confirmation. Withdrawal amounts stay reserved until reviewed.</p>
   <a href="{{ url_for('wallet.index') }}#pending">Review requests {{ icon("arrow-right", 14) }}</a>
 </div>
 {% endif %}
 
 <div class="kpi-grid">
   <article class="kpi-card kpi-card-lead">
-    <div class="kpi-head"><span>Deposit Amount</span><span class="kpi-icon">{{ icon("chart", 18) }}</span></div>
-    <strong class="kpi-value">{{ deposit_amount_cents|money }}</strong>
+    <div class="kpi-head"><span>Total account value</span><span class="kpi-icon">{{ icon("chart", 18) }}</span></div>
+    <strong class="kpi-value">{{ dashboard_total_cents|money }}</strong>
     <div class="kpi-foot">
-      <span><i class="status-dot"></i> Verified deposits</span>
-      <span class="kpi-caption">{{ verified_deposit_count }} deposits</span>
+      <span><i class="status-dot"></i> Illustrative total to date</span>
+      <span class="kpi-caption">Net of completed withdrawals</span>
     </div>
-    <div class="kpi-signal" aria-hidden="true">
-      <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-    </div>
+    <div class="kpi-signal" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   </article>
 
   <article class="kpi-card">
-    <div class="kpi-head"><span>Daily Addition</span><span class="kpi-icon">{{ icon("layers", 18) }}</span></div>
-    <strong class="kpi-value">{{ daily_credit_cents|money }}</strong>
+    <div class="kpi-head"><span>Initial deposits</span><span class="kpi-icon">{{ icon("layers", 18) }}</span></div>
+    <strong class="kpi-value">{{ deposit_amount_cents|money }}</strong>
     <div class="kpi-foot">
-      <span>{{ daily_rate_cents|money }} per verified deposit</span>
-      <span class="kpi-caption">per day</span>
+      <span>{{ verified_deposit_count }} verified deposit{{ "s" if verified_deposit_count != 1 }}</span>
+      <span class="kpi-caption">Principal</span>
     </div>
   </article>
 
   <article class="kpi-card kpi-card-accent">
-    <div class="kpi-head"><span>Credit from Withdrawls</span><span class="kpi-icon">{{ icon("send", 18) }}</span></div>
-    <strong class="kpi-value">{{ withdrawal_credit_cents|money }}</strong>
+    <div class="kpi-head"><span>Daily return progress</span><span class="kpi-icon">{{ icon("trend", 18) }}</span></div>
+    <strong class="kpi-value">{{ daily_accrual_cents|money }}</strong>
     <div class="kpi-foot">
-      <span>{{ completed_withdrawal_count }} completed withdrawals</span>
-      <a class="kpi-link" href="{{ url_for('wallet.index') }}">View wallet {{ icon("arrow-up-right", 13) }}</a>
+      <span>{{ daily_rate_cents|money }} estimated per day</span>
+      <span class="kpi-caption">Of {{ daily_accrual_target_cents|money }} next installment</span>
     </div>
   </article>
 
   <article class="kpi-card">
-    <div class="kpi-head"><span>Monthly estimate</span><span class="kpi-icon">{{ icon("trend", 18) }}</span></div>
-    <strong class="kpi-value">{{ summary.monthly_income_cents|money }}</strong>
+    <div class="kpi-head"><span>Bonus + referral earnings</span><span class="kpi-icon">{{ icon("users", 18) }}</span></div>
+    <strong class="kpi-value">{{ (spot_bonus_cents + referral_commission_cents)|money }}</strong>
     <div class="kpi-foot">
-      <span>Latest cycle {{ next_month_income|money }}</span>
-      <span class="kpi-caption">Example</span>
-    </div>
-    <div class="kpi-mini-rows">
-      <span>Daily wallet credit</span><b>{{ daily_credit_cents|money }}</b>
-      <span>Per verified deposit</span><b>{{ daily_rate_cents|money }}/day</b>
+      <span>Spot bonus + referral levels</span>
+      <a class="kpi-link" href="{{ url_for('referrals.index') }}">View referrals {{ icon("arrow-up-right", 13) }}</a>
     </div>
   </article>
 </div>
+
+<section class="panel" aria-labelledby="account-value-breakdown-title">
+  <div class="panel-head">
+    <div>
+      <span class="panel-eyebrow">Account calculation</span>
+      <h2 id="account-value-breakdown-title">Your value breakdown</h2>
+    </div>
+    <span class="chip">Illustrative USD</span>
+  </div>
+  <div class="dashboard-breakdown-rows">
+    <span>Initial deposit principal</span><b>{{ deposit_amount_cents|money }}</b>
+    <span>5% spot bonus earned</span><b>{{ spot_bonus_cents|money }}</b>
+    <span>Scheduled return credits paid</span><b>{{ scheduled_return_earned_cents|money }}</b>
+    <span>Current daily accrual (not yet paid)</span><b>{{ daily_accrual_cents|money }}</b>
+    <span>Five-level referral commissions earned</span><b>{{ referral_commission_cents|money }}</b>
+    <span>Completed withdrawals paid</span><b>−{{ withdrawal_credit_cents|money }}</b>
+    <span>Withdrawal service fees</span><b>−{{ completed_withdrawal_fee_cents|money }}</b>
+    <span class="dashboard-breakdown-total">Total account value to date</span><b class="dashboard-breakdown-total">{{ dashboard_total_cents|money }}</b>
+  </div>
+  <p class="panel-note">Daily accrual is a display-only breakdown of the same ₹13,000 monthly return. It is not an extra credit. The total includes accrued amounts and is not the same as an available withdrawal balance.</p>
+</section>
+
+<section class="panel" aria-labelledby="referral-level-breakdown-title">
+  <div class="panel-head">
+    <div>
+      <span class="panel-eyebrow">Referral programme</span>
+      <h2 id="referral-level-breakdown-title">Five-level commission summary</h2>
+    </div>
+    <a class="kpi-link" href="{{ url_for('referrals.index') }}">View network {{ icon("arrow-up-right", 13) }}</a>
+  </div>
+  <div class="dashboard-breakdown-rows">
+    {% for row in referral_commission_rows %}
+    <span>Level {{ row.level }} · {{ row.rate_percent }}</span><b>{{ row.amount_cents|money }}</b>
+    {% endfor %}
+    <span class="dashboard-breakdown-total">Total referral commissions</span><b class="dashboard-breakdown-total">{{ referral_commission_cents|money }}</b>
+  </div>
+  <p class="panel-note">Only commissions actually credited to your account from your downline are included. The percentages are applied to the qualifying $1,000 deposit at each respective level.</p>
+</section>
 
 <section class="dashboard-distribution" aria-label="Illustrative distribution schedule from your accounts">
   <div class="distribution-card">
@@ -77,11 +109,11 @@
 
     <div class="distribution-summary">
       <div class="distribution-principal">
-        <span class="micro-label">In accounts</span>
+        <span class="micro-label">Active principal</span>
         <strong>{{ summary.active_principal_cents|money }}</strong>
       </div>
       <div class="distribution-monthly">
-        <span class="micro-label">Monthly estimate</span>
+        <span class="micro-label">Monthly return total</span>
         <strong>{{ summary.monthly_income_cents|money }}</strong>
       </div>
     </div>
@@ -89,7 +121,7 @@
     <p class="distribution-equation">
       <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
       <i>·</i>
-      <strong>Example only</strong>
+      <strong>₹13,000 monthly / ₹6,500 twice monthly per account</strong>
     </p>
 
     <div class="distribution-schedule" aria-label="Next scheduled distribution cycles">
@@ -109,8 +141,8 @@
     </div>
 
     <footer class="distribution-card-foot">
-      <p>These estimates use your account schedules. They aren’t real market returns or payments.</p>
-      <div class="distribution-term"><span>Positions</span><strong>{{ summary.active_count }} active</strong></div>
+      <p>Illustrative schedule only. No real investment return or payment is generated by this dashboard.</p>
+      <div class="distribution-term"><span>Accounts</span><strong>{{ summary.active_count }} active</strong></div>
     </footer>
   </div>
 </section>
@@ -118,7 +150,7 @@
 <section class="panel chart-panel">
   <div class="panel-head">
     <div>
-      <span class="panel-eyebrow">Payment schedule</span>
+      <span class="panel-eyebrow">Scheduled return forecast</span>
       <h2>Next 12 months</h2>
     </div>
     <div class="chart-head-right">
@@ -135,8 +167,8 @@
     </div>
     <div class="chart-canvas">
       <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-labelledby="chartTitle chartDesc">
-        <title id="chartTitle">Illustrative monthly distributions across the next twelve months</title>
-        <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly distribution is {{ summary.monthly_income_cents|money }}.</desc>
+        <title id="chartTitle">Illustrative monthly scheduled returns across the next twelve months</title>
+        <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly return is {{ summary.monthly_income_cents|money }}.</desc>
         <defs>
           <linearGradient id="dashboardFill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-opacity=".2"/>
@@ -156,14 +188,14 @@
       </div>
       {% if summary.monthly_income_cents == 0 %}
       <div class="chart-empty">
-        <p>No active accounts yet. Your projection will appear here after a deposit is verified.</p>
+        <p>No active accounts yet. Your schedule will appear here after a deposit is verified.</p>
         <a class="text-link" href="{{ url_for('wallet.index') }}#deposit">Make a deposit {{ icon("arrow-right", 14) }}</a>
       </div>
       {% endif %}
     </div>
   </div>
   <div class="chart-footer">
-    <span>{{ icon("info", 14) }} Example schedule based on your accounts. No real payments are made.</span>
+    <span>{{ icon("info", 14) }} The daily breakdown is included in the scheduled installments, not added on top.</span>
     <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
   </div>
 </section>

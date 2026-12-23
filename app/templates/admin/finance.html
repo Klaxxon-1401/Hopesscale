@@ -2,7 +2,7 @@
 {% from "components/ui.html" import icon %}
 
 {% block title %}Finance &amp; logistics · Admin{% endblock %}
-{% block meta_description %}Site-wide account totals, daily credits and payout schedule.{% endblock %}
+{% block meta_description %}Site-wide account totals, daily progress and scheduled payout dates.{% endblock %}
 
 {% block app_content %}
 <div class="shell admin-shell admin-finance-shell">
@@ -24,9 +24,9 @@
       <small>{{ funded_account_count }} accounts · {{ active_account_count }} active</small>
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Daily wallet additions</span>
-      <strong class="stat-value">{{ daily_growth_cents|money }} / day</strong>
-      <small>{{ daily_deposit_count }} deposits × {{ daily_rate_cents|money }} per day · about $130 per 31-day month each</small>
+      <span class="stat-label">Daily return progress</span>
+      <strong class="stat-value">{{ daily_progress_rate_cents|money }} / day</strong>
+      <small>Across {{ active_account_count }} active accounts · display-only share of the scheduled ₹13,000 monthly return</small>
     </article>
     <article class="stat-card finance-stat-card">
       <span class="stat-label">Next scheduled account payouts</span>
@@ -58,7 +58,7 @@
       </div>
       <span class="section-count">{{ upcoming_account_payout_cents|money }} total</span>
     </div>
-    <p class="finance-note">These totals add the scheduled installment amounts from active accounts on each payout date. Pending user withdrawal requests are listed separately above and still need admin review.</p>
+    <p class="finance-note">These totals add the two scheduled ₹6,500 installments from active accounts on each payout date. Daily progress is included in these installments and is not an additional credit. Pending user withdrawal requests are listed separately above and still need admin review.</p>
     <div class="table-wrapper">
       <table class="admin-table finance-payout-table">
         <thead><tr><th>Payout date</th><th>Scheduled amount</th><th>Context</th></tr></thead>

@@ -10,7 +10,7 @@
     <div class="page-head-copy">
       <span class="eyebrow">{{ icon("shield", 16) }} Admin panel</span>
       <h1>Deposit and withdrawal requests</h1>
-      <p>Confirm deposits after they arrive. Each user gets the 5% spot bonus, plus daily wallet growth. Withdrawals include a 1% service fee.</p>
+      <p>Confirm deposits after they arrive. Each verified $1,000 account receives a 5% spot bonus and follows a ₹13,000 monthly return schedule, split into ₹6,500 installments on the 10th and 25th. Daily progress is display-only. Withdrawals include the existing 1% service fee.</p>
     </div>
     <div class="page-actions">
       <a class="button button-secondary" href="{{ url_for('admin.users') }}">{{ icon("users", 16) }} All users</a>
@@ -71,7 +71,7 @@
             </td>
             <td>
               <span class="amount positive">${{ "{:,.2f}".format(tx.amount_cents / 100) }}</span>
-              {% if valid_deposit %}<br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · then {{ daily_rate_cents|money }}/day</small>
+              {% if valid_deposit %}<br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · ₹13,000 monthly, split on the 10th and 25th</small>
               {% else %}<br><small>Requires a new request for exactly $1,000.</small>{% endif %}
             </td>
             <td>

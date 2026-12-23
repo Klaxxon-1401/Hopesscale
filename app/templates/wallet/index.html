@@ -10,7 +10,7 @@
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Wallet / USD</span>
     <h1>Your <em>wallet</em></h1>
-    <p>Each verified deposit opens a new {{ account_tier.name }} account. It earns a {{ account_tier.spot_bonus_bps / 100 }}% spot bonus, then follows its own payout schedule. Withdrawals include a 1% fee.</p>
+    <p>Each verified deposit opens a new {{ account_tier.name }} account. It earns a {{ account_tier.spot_bonus_bps / 100 }}% spot bonus and follows a 15-month schedule. Withdrawals include the existing 1% service fee.</p>
   </div>
   <div class="page-actions">
     <a class="button button-secondary" href="#deposit">{{ icon("download", 16) }} Deposit</a>
@@ -59,7 +59,7 @@
         <span class="flow-line" aria-hidden="true"></span>
         <span class="flow-step"><i>03</i> Admin checks the transfer</span>
       </div>
-      <p class="panel-note">After verification, the deposit amount funds a new account and the {{ account_tier.spot_bonus_bps / 100 }}% spot bonus is added to your wallet. Each deposit also adds {{ daily_rate_cents|money }} per day. Account payouts go to your wallet on the 10th and 25th.</p>
+      <p class="panel-note">After verification, the deposit amount funds a new account and the {{ account_tier.spot_bonus_bps / 100 }}% spot bonus is added to your wallet. The ₹13,000 monthly return is shown as daily progress and paid in two ₹6,500 scheduled installments on the 10th and 25th. Daily progress is not an extra credit.</p>
 
       <form class="auth-form deposit-form" method="post" action="{{ url_for('wallet.deposit') }}" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -120,17 +120,15 @@
           <strong>{{ "Requests open today" if withdrawal_open else "Requests closed today" }}</strong>
           · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).
         </p>
-        <p class="panel-note">Scheduled payouts credit your wallet. To take funds out, submit a request on the 10th or 25th for admin review. Each account unlocks when its daily credits reach 7.5% of its deposit.</p>
+        <p class="panel-note">Each account has two scheduled ₹6,500 installments per month, on the 10th and 25th. Daily progress tracks the next installment; it is not separately withdrawable. Submit a withdrawal request on a payout date after the scheduled installment has been credited. A 1% service fee is added.</p>
         <div class="withdrawal-progress">
           {% for a in withdrawal_accounts %}
           <div>
             <strong>Account {{ a.id[:8] }}</strong>
-            <span>{{ "Unlocked" if a.daily >= a.required else "Locked" }}</span>
-            <progress aria-label="Daily credits toward withdrawal eligibility" max="{{ a.required }}" value="{{ [a.daily, a.required]|min }}"></progress>
-            <small>{{ a.daily|money }} of {{ a.required|money }} in daily credits
-              {% if a.daily < a.required %}· {{ (a.required - a.daily)|money }} to unlock{% endif %}
-            </small>
-            <small><strong>{{ a.withdrawable|money }}</strong> available for withdrawal before the fee</small>
+            <span>{{ "Payout available" if a.withdrawable > 0 else "Accruing" }}</span>
+            <progress aria-label="Daily progress toward next scheduled installment" max="{{ a.required }}" value="{{ [a.daily, a.required]|min }}"></progress>
+            <small>{{ a.daily|money }} accrued toward {{ a.required|money }} · due {{ a.due_on|date("%b %d, %Y") if a.due_on else "—" }}</small>
+            <small><strong>{{ a.withdrawable|money }}</strong> scheduled payout available before the fee</small>
           </div>
           {% else %}<p>Your first verified deposit will appear here.</p>{% endfor %}
         </div>
@@ -138,11 +136,11 @@
         <select class="field-input" id="account_id" name="account_id" required>
           <option value="">Choose an account</option>
           {% for a in withdrawal_accounts %}
-          <option value="{{ a.id }}" {% if a.daily < a.required %}disabled{% endif %} {% if withdrawal_form.account_id.data == a.id %}selected{% endif %}>{{ a.id[:8] }} · {{ "Locked" if a.daily < a.required else (a.withdrawable|money ~ " available") }}</option>
+          <option value="{{ a.id }}" {% if a.withdrawable <= 0 %}disabled{% endif %} {% if withdrawal_form.account_id.data == a.id %}selected{% endif %}>{{ a.id[:8] }} · {{ "Not yet available" if a.withdrawable <= 0 else (a.withdrawable|money ~ " available") }}</option>
           {% endfor %}
         </select>
         {% for error in withdrawal_form.account_id.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-        {{ field(withdrawal_form.include_affiliate, hint="Affiliate balance available for withdrawal: " ~ (affiliate_available|money) ~ ". When selected, it covers any shortfall from the chosen unlocked account, including the fee.") }}
+        {{ field(withdrawal_form.include_affiliate, hint="Spot bonus and referral balance available: " ~ (affiliate_available|money) ~ ". When selected, it covers any shortfall from the chosen unlocked account, including the fee.") }}
         <div class="form-split">
           <div class="amount-field">
             <label class="field-label" for="{{ withdrawal_form.amount.id }}">Amount to receive (USD)</label>

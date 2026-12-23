@@ -92,7 +92,7 @@ def test_production_configuration_fails_closed(monkeypatch):
 
 def test_production_configuration_accepts_safe_settings(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@db/sigma")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@db/hopesscale")
     monkeypatch.setenv("DEMO_MODE", "false")
     monkeypatch.setenv("TRUST_PROXY_HEADERS", "true")
     ProductionConfig.validate()
