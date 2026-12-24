@@ -23,13 +23,13 @@ def test_verified_deposit_pays_single_plan_and_all_five_levels(app, monkeypatch)
         return request_deposit(user=depositor, amount_cents=cents, network="bsc",
                                transaction_id="transfer123", source_address="0x" + "11" * 20)
 
-    for cents in (99_999, 100_001):
-        with pytest.raises(ServiceError, match="exactly"):
-            request(cents)
-    deposit = request(100_000)
+    with pytest.raises(ServiceError, match="minimum"):
+        request(49_999)
+
+    deposit = request(50_000)
     admin_confirm_deposit(transaction_id=deposit.id, admin_email="admin@example.com", external_tx_id="transfer123")
     assert [user.wallet.available_balance_cents for user in chain] == [
-        250, 250, 500, 1000, 3000, 5000
+    125, 125, 250, 500, 1500, 2500
     ]
     position = db.session.get(Investment, deposit.investment_id)
     schedule = investment_schedule(position)
@@ -37,9 +37,9 @@ def test_verified_deposit_pays_single_plan_and_all_five_levels(app, monkeypatch)
     assert schedule[0].due_on == date(2026, 12, 25)
     assert schedule[-1].due_on == position.matures_on == date(2028, 3, 10)
     assert {row.due_on.day for row in schedule} == {10, 25}
-    assert [row.amount_cents for row in schedule[:2]] == [6190, 6191]
+    assert [row.amount_cents for row in schedule[:2]] == [3095, 3096]
     settled = credit_due_returns(user_id=depositor.id, as_of=position.matures_on)
-    assert settled.credited_cents == 15 * 12_381
+    assert settled.credited_cents == 15 * 6_191
     assert settled.credited_count == 30
     assert credit_due_returns(user_id=depositor.id, as_of=position.matures_on).credited_count == 0
 
@@ -62,3 +62,37 @@ def test_upgrade_preserves_funded_account_schedule(app):
     assert len(schedule) == 40
     assert schedule[0].due_on == date(2026, 12, 20)
     assert schedule[0].amount_cents == 2381
+
+def test_larger_deposit_scales_bonus_and_monthly_return(app, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.investments.utc_today",
+        lambda: date(2026, 12, 11),
+    )
+
+    user = make_user(email="member750@example.com")
+
+    deposit = request_deposit(
+        user=user,
+        amount_cents=75_000,
+        network="bsc",
+        transaction_id="transfer750",
+        source_address="0x" + "11" * 20,
+    )
+
+    admin_confirm_deposit(
+        transaction_id=deposit.id,
+        admin_email="admin@example.com",
+        external_tx_id="transfer750",
+    )
+
+    account = db.session.get(Investment, deposit.investment_id)
+
+    assert account.principal_cents == 75_000
+    assert account.monthly_rate_bps == 1_238
+    assert account.monthly_return_cents == 9_286
+
+    schedule = investment_schedule(account)
+    assert [item.amount_cents for item in schedule[:2]] == [4_643, 4_643]
+
+    # $750 deposit plus the actual 5% bonus of $37.50.
+    assert user.wallet.available_balance_cents == 3_750

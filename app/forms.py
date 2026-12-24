@@ -173,7 +173,7 @@ class AdminUserForm(FlaskForm):
 class DepositForm(FlaskForm):
     amount = StringField(
         "Amount",
-        default="1000.00",
+        default="500.00",
         filters=[_strip],
         validators=[DataRequired()],
     )
@@ -201,7 +201,7 @@ class DepositForm(FlaskForm):
             cents = parse_money_to_cents(field.data)
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
-        if cents != ACCOUNT_DEPOSIT_CENTS:
+        if cents < ACCOUNT_DEPOSIT_CENTS:
             raise ValidationError(ACCOUNT_DEPOSIT_ERROR)
         field.cents = cents
 

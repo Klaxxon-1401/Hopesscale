@@ -6,8 +6,14 @@
     <p id="account-created-copy">Your verified deposit has been placed into a new {{ account_notice.display_plan_name }} account. Its scheduled returns will be added to your wallet on the 10th and {{ account_notice.payout_days[1] }}th.</p>
     <div class="account-created-details">
       <div><span>Account ID</span><strong>{{ account_notice.account_code }}</strong></div>
-      <div><span>Account amount</span><strong>{{ account_notice.principal_cents|money }} <small>{{ account_notice.principal_cents|money_inr }}</small></strong></div>
-      <div><span>Monthly return</span><strong>{{ account_notice.monthly_return_cents|money }} <small>{{ account_notice.monthly_return_cents|money_inr }}</small></strong></div>
+      <div>
+          <span>Account amount</span>
+          <strong>{{ account_notice.principal_cents|money }}</strong>
+      </div>
+      <div>
+        <span>Monthly return</span>
+        <strong>{{ account_notice.monthly_return_cents|money }}</strong>
+      </div>
       <div><span>Next payout</span><strong>{{ account_notice.next_credit_on|date("%b %d, %Y") }}</strong></div>
     </div>
     <p class="account-created-footnote">Your member ID: <code>{{ current_user.referral_code }}</code></p>

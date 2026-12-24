@@ -124,9 +124,9 @@ def payout_accrual_for_investment(
     period_start = previous_paid[-1].due_on if previous_paid else investment.start_on
     elapsed_days = max((today - period_start).days, 0)
     target_cents = int(next_item.amount_cents)
-    # ₹13,000 per month is displayed using a 30-day average. The daily
-    # amount is a progress indicator only; the full ₹6,500 installment is
-    # still credited once on its 10th/25th scheduled date.
+    # The monthly return is displayed using a 30-day average.
+    # Daily progress is a display-only indicator; the scheduled
+    # installment is credited once on its due date.
     daily_rate_cents = (int(investment.monthly_return_cents) + 15) // 30
     accrued_cents = min(target_cents, daily_rate_cents * elapsed_days)
     return {
@@ -224,7 +224,7 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
     plan = _plan_for_code(plan_code) if tier is None else None
     plan_name = tier.name if tier else plan.name
     term_months = tier.term_months if tier else plan.term_months
-    if tier and amount_cents != tier.entry_amount_usd_cents:
+    if tier and amount_cents < tier.entry_amount_usd_cents:
         raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
     if plan and amount_cents < plan.min_cents:
         raise ServiceError(f"{plan_name} requires at least ${plan.min_cents / 100:,.0f}.")
@@ -238,8 +238,8 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
     today = utc_today()
     monthly_return_base_cents = tier.monthly_return_usd_cents if tier else None
     monthly_rate_bps = (
-        (monthly_return_base_cents * 10_000 + tier.entry_amount_usd_cents // 2)
-        // tier.entry_amount_usd_cents
+        (monthly_return_base_cents * 10_000 + 100_000 // 2)
+        // 100_000
         if tier
         else plan.monthly_rate_bps
     )
@@ -304,7 +304,7 @@ def create_account_from_verified_deposit(
     if tier is None:
         raise ServiceError("Choose a valid account tier before depositing.")
     amount_cents = deposit.amount_cents
-    if amount_cents != tier.entry_amount_usd_cents:
+    if amount_cents < tier.entry_amount_usd_cents:
         raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
     if deposit.investment_id is not None:
         raise ServiceError("This deposit already has an account attached.")
@@ -312,8 +312,8 @@ def create_account_from_verified_deposit(
     today = utc_today()
     monthly_return_base_cents = tier.monthly_return_usd_cents
     monthly_rate_bps = (
-        monthly_return_base_cents * 10_000 + tier.entry_amount_usd_cents // 2
-    ) // tier.entry_amount_usd_cents
+        monthly_return_base_cents * 10_000 + 100_000 // 2
+    ) // 100_000
     account = Investment(
         tenant_id=user.tenant_id,
         user_id=user.id,

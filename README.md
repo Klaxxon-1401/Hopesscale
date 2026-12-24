@@ -19,17 +19,20 @@ real money.
 - Multi-tenant data isolation by workspace.
 - Wallet deposit and withdrawal workflows with pending, completed, rejected,
   and refund states.
-- One plan with a 5% deposit spot bonus, twice-monthly returns,
-  and tier-specific five-level referral commissions paid when deposits are
-  verified. INR figures display with
-  USD equivalents using the plan sheet's ₹105/$ reference.
+- One account plan with a minimum deposit of $500, a 5% one-time
+  deposit bonus, and a 12.381% monthly return calculated on the
+  actual deposited principal. Returns are distributed in two
+  scheduled installments on the 10th and 25th for 15 months.
+  Five-level referral commissions are paid when deposits are verified.
 - Every user has a short member/referral ID and can own any number of accounts.
   Each verified deposit opens one account with its own unique short account ID,
   tier snapshot,
   amount and payout schedule. Affiliate credits from that deposit go to the
   referrer's wallet.
-- The ₹13,000 monthly return is displayed as daily progress toward two ₹6,500 scheduled installments on the 10th and 25th; daily progress is not a separate ledger credit. Withdrawals include
-  a 1% service fee; tier installments are scheduled on the 10th and 25th.
+- Monthly returns are displayed as daily progress toward the two
+  scheduled installments. Daily progress is not a separate ledger
+  credit. Withdrawals include a 1% service fee and are subject to
+  the scheduled payout and eligibility rules.
 - A scheduler entry point that settles due installments idempotently.
 - Immutable transaction ledger, referral commission audit table, and activity
   filters with pagination.
@@ -74,14 +77,27 @@ overridden before seeding.
 
 ### Hopesscale plan
 
-At the $1,000 / ₹105,000 reference amount, a verified deposit earns a $50 spot
-bonus. The account pays ₹6,500 on the 10th and 25th for 15 months (₹13,000
-monthly). The ledger uses the fixed ₹105 per dollar conversion and splits the
-rounded monthly USD amount across the two installments. Previously funded
-accounts keep their recorded amounts, term and schedule.
+Each verified deposit of at least $500 opens one account. A 5% one-time
+deposit bonus is credited to the member's wallet.
 
-Each deposit must be exactly $1,000 (₹105,000). Verification opens one account, credits the spot bonus to the wallet and triggers five-level affiliate credits. The account's internal database ID links the deposit, schedule, admin record and user notification. An account opening modal appears on the
-user's next page load and is polled while they are signed in.
+The monthly return is calculated at 12.381% of the actual deposited
+principal and distributed in two scheduled installments on the 10th
+and 25th for 15 months. Daily progress is a display-only breakdown
+of the scheduled return, not an additional ledger credit.
+
+Verified deposits also trigger five-level referral commissions:
+
+| Referral level | Commission |
+| --- | ---: |
+| Level 1 | 3% |
+| Level 2 | 1% |
+| Level 3 | 0.5% |
+| Level 4 | 0.25% |
+| Level 5 | 0.25% |
+
+The account's internal database ID links the deposit, schedule, admin
+record and user notification. Previously funded accounts retain their
+recorded amounts, terms and schedules.
 
 ### Deposit receiving addresses
 

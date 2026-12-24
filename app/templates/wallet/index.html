@@ -22,7 +22,7 @@
   <div class="mini-stat mini-stat-lead">
     <span>Wallet balance</span>
     <strong>{{ totals.available_cents|money }}</strong>
-    <small>{{ totals.available_cents|money_inr }} · includes locked earnings</small>
+    <small>USD balance · includes locked earnings</small>
   </div>
   <div class="mini-stat">
     <span>Reserved</span>
@@ -59,8 +59,13 @@
         <span class="flow-line" aria-hidden="true"></span>
         <span class="flow-step"><i>03</i> Admin checks the transfer</span>
       </div>
-      <p class="panel-note">After verification, the deposit amount funds a new account and the {{ account_tier.spot_bonus_bps / 100 }}% spot bonus is added to your wallet. The ₹13,000 monthly return is shown as daily progress and paid in two ₹6,500 scheduled installments on the 10th and 25th. Daily progress is not an extra credit.</p>
-
+      <p class="panel-note">
+          Payout schedule reference: The original plan uses ₹6,500 per scheduled
+          installment on the 10th and 25th (₹13,000 per month). These INR figures
+          are informational only, not fixed payouts for every account. Actual
+          account returns are calculated in USD at 12.381% of the deposited
+          principal.
+      </p>
       <form class="auth-form deposit-form" method="post" action="{{ url_for('wallet.deposit') }}" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-split">
@@ -71,7 +76,7 @@
               {{ deposit_form.amount(class="field-input", readonly=true, inputmode="decimal", data_amount_input="deposit") }}
             </div>
             {% for error in deposit_form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
-            <p class="field-hint">Exactly $1,000 opens one account.</p>
+            <p class="field-hint">Minimum deposit of $500 required to open an account.</p>
           </div>
           {{ field(deposit_form.network, label="Network") }}
         </div>
@@ -120,7 +125,12 @@
           <strong>{{ "Requests open today" if withdrawal_open else "Requests closed today" }}</strong>
           · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).
         </p>
-        <p class="panel-note">Each account has two scheduled ₹6,500 installments per month, on the 10th and 25th. Daily progress tracks the next installment; it is not separately withdrawable. Submit a withdrawal request on a payout date after the scheduled installment has been credited. A 1% service fee is added.</p>
+        <p class="panel-note">
+          Scheduled installments are credited on the 10th and 25th. Daily progress
+          is an informational breakdown, not a separately withdrawable amount.
+          Submit a withdrawal request after the scheduled installment is credited.
+          The existing 1% service fee applies.
+        </p>
         <div class="withdrawal-progress">
           {% for a in withdrawal_accounts %}
           <div>
@@ -248,7 +258,7 @@
         </div>
       </div>
       <dl class="limit-list">
-        <div><dt>Deposit per account</dt><dd>$1,000</dd></div>
+        <div><dt>Minimum deposit per account</dt><dd>$500</dd></div>
         <div><dt>Minimum withdrawal</dt><dd>{{ config.WITHDRAWAL_MIN_CENTS|money }}</dd></div>
         <div><dt>Maximum withdrawal</dt><dd>Available eligible earnings</dd></div>
       </dl>

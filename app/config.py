@@ -97,8 +97,14 @@ class Config:
 
     # Public receiving addresses supplied by the operator for each network.
     DEPOSIT_ADDRESSES = {
-        "bsc": os.getenv("DEPOSIT_ADDRESS_BSC", "0x6F338573b49422821d73C1EFd12534dd4a5EEf07").strip(),
-        "tron": os.getenv("DEPOSIT_ADDRESS_TRON", "").strip(),
+        "bsc": os.getenv(
+            "DEPOSIT_ADDRESS_BSC",
+            "0x9d41eD95c91d74B1B23a864aFFD06381399F68A9"
+        ).strip(),
+        "tron": os.getenv(
+            "DEPOSIT_ADDRESS_TRON",
+            "TFtKnhq2PrU5abK2y3jfFySU42C5jnPafg"
+        ).strip(),
     }
 
     # Page size for ledger views.

@@ -50,14 +50,14 @@ def test_member_request_and_admin_review(app, client, monkeypatch, window_day):
     next_window = day.replace(day=25) if window_day == 10 else add_months(day.replace(day=10), 1)
     assert next_window.strftime("%b %d, %Y").encode() in wallet.data
     assert b"Requests open today" in wallet.data
-    assert b"Daily progress tracks the next installment" in wallet.data
+    assert b"Daily progress" in wallet.data
     assert b"scheduled payout available before the fee" in wallet.data
     assert b"Spot bonus and referral balance available: $130.00" in wallet.data
     dashboard = client.get("/dashboard")
     assert dashboard.status_code == 200
     assert b"Payment schedule" in dashboard.data
     assert b"Five-level commission summary" in dashboard.data
-    assert b"$2,191.90" in dashboard.data
+    assert b"$191.90" in dashboard.data
     assert b"Next 12 months" in dashboard.data
     assert b"Scheduled credits to your wallet" not in dashboard.data
     rows, commissions = withdrawal_sources(member)

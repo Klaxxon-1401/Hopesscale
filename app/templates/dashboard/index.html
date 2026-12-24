@@ -24,18 +24,12 @@
 {% endif %}
 
 <div class="kpi-grid">
-  <article class="kpi-card kpi-card-lead">
-    <div class="kpi-head"><span>Total account value</span><span class="kpi-icon">{{ icon("chart", 18) }}</span></div>
-    <strong class="kpi-value">{{ dashboard_total_cents|money }}</strong>
-    <div class="kpi-foot">
-      <span><i class="status-dot"></i> Illustrative total to date</span>
-      <span class="kpi-caption">Net of completed withdrawals</span>
-    </div>
-    <div class="kpi-signal" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
-  </article>
 
   <article class="kpi-card">
-    <div class="kpi-head"><span>Initial deposits</span><span class="kpi-icon">{{ icon("layers", 18) }}</span></div>
+    <div class="kpi-head">
+      <span>Deposit Amount</span>
+      <span class="kpi-icon">{{ icon("layers", 18) }}</span>
+    </div>
     <strong class="kpi-value">{{ deposit_amount_cents|money }}</strong>
     <div class="kpi-foot">
       <span>{{ verified_deposit_count }} verified deposit{{ "s" if verified_deposit_count != 1 }}</span>
@@ -44,7 +38,10 @@
   </article>
 
   <article class="kpi-card kpi-card-accent">
-    <div class="kpi-head"><span>Daily return progress</span><span class="kpi-icon">{{ icon("trend", 18) }}</span></div>
+    <div class="kpi-head">
+      <span>Daily Return Accrued</span>
+      <span class="kpi-icon">{{ icon("trend", 18) }}</span>
+    </div>
     <strong class="kpi-value">{{ daily_accrual_cents|money }}</strong>
     <div class="kpi-foot">
       <span>{{ daily_rate_cents|money }} estimated per day</span>
@@ -53,13 +50,31 @@
   </article>
 
   <article class="kpi-card">
-    <div class="kpi-head"><span>Bonus + referral earnings</span><span class="kpi-icon">{{ icon("users", 18) }}</span></div>
+    <div class="kpi-head">
+      <span>Bonus + referral earnings</span>
+      <span class="kpi-icon">{{ icon("users", 18) }}</span>
+    </div>
     <strong class="kpi-value">{{ (spot_bonus_cents + referral_commission_cents)|money }}</strong>
     <div class="kpi-foot">
       <span>Spot bonus + referral levels</span>
       <a class="kpi-link" href="{{ url_for('referrals.index') }}">View referrals {{ icon("arrow-up-right", 13) }}</a>
     </div>
   </article>
+
+  <article class="kpi-card kpi-card-lead">
+    <div class="kpi-head">
+      <span>Total Earnings</span>
+      <span class="kpi-icon">{{ icon("chart", 18) }}</span>
+    </div>
+    <strong class="kpi-value">{{ dashboard_total_cents|money }}</strong>
+    <div class="kpi-foot">
+      <span class="kpi-caption">
+        Total earnings <br/>after completed withdrawals and fees.<br/>
+        Original deposit principal is excluded.
+      </span>
+    </div>
+  </article>
+
 </div>
 
 <section class="panel" aria-labelledby="account-value-breakdown-title">
@@ -80,7 +95,12 @@
     <span>Withdrawal service fees</span><b>−{{ completed_withdrawal_fee_cents|money }}</b>
     <span class="dashboard-breakdown-total">Total account value to date</span><b class="dashboard-breakdown-total">{{ dashboard_total_cents|money }}</b>
   </div>
-  <p class="panel-note">Daily accrual is a display-only breakdown of the same ₹13,000 monthly return. It is not an extra credit. The total includes accrued amounts and is not the same as an available withdrawal balance.</p>
+  <p class="panel-note">
+        Daily accrual is a display-only breakdown of the 12.381% monthly return
+        calculated on your actual account principal. It is not an extra credit.
+        The total includes accrued amounts and is not the same as an available
+        withdrawal balance.
+  </p>
 </section>
 
 <section class="panel" aria-labelledby="referral-level-breakdown-title">
@@ -97,7 +117,11 @@
     {% endfor %}
     <span class="dashboard-breakdown-total">Total referral commissions</span><b class="dashboard-breakdown-total">{{ referral_commission_cents|money }}</b>
   </div>
-  <p class="panel-note">Only commissions actually credited to your account from your downline are included. The percentages are applied to the qualifying $1,000 deposit at each respective level.</p>
+  <p class="panel-note">
+    Only commissions actually credited to your account from your downline are included.
+    Referral commissions are calculated using the actual qualifying deposit amount
+    and the applicable percentage at each of the five levels.
+  </p>
 </section>
 
 <section class="dashboard-distribution" aria-label="Illustrative distribution schedule from your accounts">
@@ -121,7 +145,7 @@
     <p class="distribution-equation">
       <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
       <i>·</i>
-      <strong>₹13,000 monthly / ₹6,500 twice monthly per account</strong>
+      <strong>12.381% monthly return · two scheduled installments</strong>
     </p>
 
     <div class="distribution-schedule" aria-label="Next scheduled distribution cycles">

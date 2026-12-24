@@ -28,7 +28,6 @@ from .utils import (
     format_date,
     format_datetime,
     format_money,
-    format_money_inr_from_usd_cents,
     format_percent_from_bps,
     mask_wallet_address,
 )
@@ -132,7 +131,6 @@ def _register_hooks(app: Flask) -> None:
 
 def _register_template_helpers(app: Flask) -> None:
     app.jinja_env.filters["money"] = format_money
-    app.jinja_env.filters["money_inr"] = format_money_inr_from_usd_cents
     app.jinja_env.filters["date"] = format_date
     app.jinja_env.filters["datetime"] = format_datetime
     app.jinja_env.filters["percent_bps"] = format_percent_from_bps

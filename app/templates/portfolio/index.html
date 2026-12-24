@@ -66,9 +66,8 @@
           </div>
 
           <div class="position-metrics">
-            <div><span>Account amount</span><strong>{{ investment.principal_cents|money }}</strong><small>{{ investment.principal_cents|money_inr }}</small></div>
+            <div><span>Account amount</span><strong>{{ investment.principal_cents|money }}</strong></div>
             <div><span>{{ "Account tier" if investment.monthly_return_base_cents is not none else "Original rate" }}</span><strong>{{ investment.display_plan_name if investment.monthly_return_base_cents is not none else investment.monthly_rate_percent }}</strong></div>
-            <div><span>Monthly return</span><strong class="positive-text">+{{ investment.monthly_return_cents|money }}</strong><small>{{ investment.monthly_return_cents|money_inr }}</small></div>
             <div><span>Ends</span><strong>{{ investment.matures_on|date("%b %Y") }}</strong></div>
           </div>
 
@@ -90,7 +89,7 @@
                 <span class="schedule-dot"></span>
                 <span>{{ item.due_on|date("%b %d, %Y") }}</span>
                 <span>Month {{ item.month_number }} / {{ investment.term_months }}{% if investment.monthly_return_base_cents is not none %} · installment {{ item.installment_number }} of 2{% endif %}</span>
-                <strong>+{{ item.amount_cents|money }} <small>{{ item.amount_cents|money_inr }}</small></strong>
+                <strong>+{{ item.amount_cents|money }}</strong>
               </div>
             {% else %}
               <p class="muted-copy">No more payments scheduled.</p>
@@ -124,8 +123,12 @@
       </div>
       <div class="position-profile-note">
         <span class="panel-eyebrow">{{ tiers[current_user.tier_code].name }}</span>
-        <strong>$1,000 / ₹105,000 per account</strong>
-        <small>Each verified $1,000 deposit opens another account.</small>
+        <strong>Minimum deposit: $500</strong>
+        <small>
+          Each verified deposit of $500 or more opens an account.
+          The 5% bonus and 12.381% monthly return are calculated
+          using the actual deposit amount.
+        </small>
       </div>
       <a class="button button-primary button-full" href="{{ url_for('wallet.index') }}#deposit">{{ icon("plus", 15) }} Make a deposit</a>
     </section>

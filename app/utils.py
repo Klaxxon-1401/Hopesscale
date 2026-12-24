@@ -93,15 +93,6 @@ def format_money(cents: int | None, *, with_sign: bool = False) -> str:
     absolute = abs(int(cents))
     return f"{sign}${absolute // 100:,}.{absolute % 100:02d}"
 
-
-def format_money_inr_from_usd_cents(cents: int | None) -> str:
-    """Show the fixed plan-sheet equivalent at ₹105 per USD."""
-    if cents is None:
-        return "—"
-    rupees = (int(cents) * 105 + 50) // 100
-    return f"₹{rupees:,}"
-
-
 def format_percent_from_bps(bps: int) -> str:
     return f"{bps / 100:.2f}%"
 

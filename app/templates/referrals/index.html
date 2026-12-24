@@ -75,7 +75,10 @@
       <div class="worked-example">
         <div>
           <span class="worked-label">Illustrative example</span>
-          <p>A $1,000 verified deposit shows how this tier’s commissions are split across the levels.</p>
+          <p>
+            Referral commissions are calculated as a percentage of each qualifying
+            verified deposit, according to the five-level commission structure.
+          </p>
         </div>
         <div class="worked-values">
           {% for level in overview.by_level %}<span>{{ (level.rate_bps * 10)|money }}</span>{% endfor %}

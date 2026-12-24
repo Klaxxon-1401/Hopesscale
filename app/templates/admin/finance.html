@@ -26,7 +26,7 @@
     <article class="stat-card finance-stat-card">
       <span class="stat-label">Daily return progress</span>
       <strong class="stat-value">{{ daily_progress_rate_cents|money }} / day</strong>
-      <small>Across {{ active_account_count }} active accounts · display-only share of the scheduled ₹13,000 monthly return</small>
+      <small>Across {{ active_account_count }} active accounts · display-only share of each account's 12.381% monthly return</small>
     </article>
     <article class="stat-card finance-stat-card">
       <span class="stat-label">Next scheduled account payouts</span>
@@ -58,7 +58,13 @@
       </div>
       <span class="section-count">{{ upcoming_account_payout_cents|money }} total</span>
     </div>
-    <p class="finance-note">These totals add the two scheduled ₹6,500 installments from active accounts on each payout date. Daily progress is included in these installments and is not an additional credit. Pending user withdrawal requests are listed separately above and still need admin review.</p>
+    <p class="finance-note">
+      These totals represent the two scheduled monthly installments for each
+      active account, calculated from its actual principal at the 12.381%
+      monthly return rate. Daily progress is included in these installments
+      and is not an additional credit. Pending user withdrawal requests are
+      listed separately above and still need admin review.
+    </p>
     <div class="table-wrapper">
       <table class="admin-table finance-payout-table">
         <thead><tr><th>Payout date</th><th>Scheduled amount</th><th>Context</th></tr></thead>

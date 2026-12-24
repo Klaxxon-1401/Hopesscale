@@ -35,7 +35,7 @@ from .investments import create_account_from_verified_deposit, payout_accrual_fo
 
 def _validate_amount(amount_cents: int, *, kind: str) -> None:
     if kind == "deposit":
-        if amount_cents != ACCOUNT_DEPOSIT_CENTS:
+        if amount_cents < ACCOUNT_DEPOSIT_CENTS:
             raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
         return
     minimum = current_app.config["WITHDRAWAL_MIN_CENTS"]
@@ -295,7 +295,7 @@ def withdrawal_sources(user: User):
 
     # Spot bonuses, referral commissions and legacy daily credits form the
     # separate commission/bonus pool. Only scheduled installments count
-    # toward an account's 6,500 INR payout allowance.
+    # toward an account's scheduled payout allowance.
     commission_pool = 0
     entries = db.session.scalars(select(Transaction).where(
         Transaction.user_id == user.id, Transaction.tenant_id == user.tenant_id,
@@ -331,7 +331,7 @@ def request_withdrawal(*, user: User, amount_cents: int, network: str,
     if not row or row["available"] <= 0:
         raise ServiceError("No scheduled payout is available for this account yet.")
     if amount_cents > row["payout_limit"]:
-        raise ServiceError("The withdrawal request cannot exceed one scheduled 6,500 INR payout per account.")
+        raise ServiceError("The withdrawal request cannot exceed one scheduled installment for this account.")
     debit = amount_cents + basis_points(amount_cents, WITHDRAWAL_FEE_BPS)
     account_share = min(debit, max(0, row["available"]), row["payout_limit"])
     affiliate_share = debit - account_share
@@ -530,10 +530,9 @@ def credit_due_deposit_growth(
 ) -> dict[str, int]:
     """Deprecated: monthly return is accrued for display and paid by schedule.
 
-    The 13,000 INR monthly return is already split into two scheduled
-    installments. Creating an additional daily ledger credit would count the
-    same return twice, so this compatibility function deliberately posts no
-    transaction.
+    The monthly return is already split into two scheduled installments.
+    Creating an additional daily ledger credit would count the same return
+    twice, so this compatibility function deliberately posts no transaction.
     """
     return {"credited_days": 0, "credited_cents": 0}
 

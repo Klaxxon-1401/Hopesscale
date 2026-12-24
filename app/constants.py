@@ -65,8 +65,8 @@ PLAN_CHOICES = [(plan.code, plan.name) for plan in PLANS.values()]
 # Deposit and withdrawal economics
 # --------------------------------------------------------------------------
 WITHDRAWAL_FEE_BPS = 100
-ACCOUNT_DEPOSIT_CENTS = 100_000
-ACCOUNT_DEPOSIT_ERROR = "Each new account requires a deposit of exactly $1,000."
+ACCOUNT_DEPOSIT_CENTS = 50_000
+ACCOUNT_DEPOSIT_ERROR = "Each new account requires a minimum deposit of $500."
 PAYOUT_RUN_DAYS = (10, 25)
 WITHDRAWAL_REQUEST_DAYS = (10, 25)
 
@@ -87,19 +87,12 @@ REFERRAL_LEVELS = tuple(
     for index, rate in enumerate(REFERRAL_RATES_BPS)
 )
 
-
-# Fixed conversion used by the illustrative plan.
-INR_PER_USD = 105
-
-
 @dataclass(frozen=True)
 class AccountTier:
     code: str
     name: str
     entry_amount_usd_cents: int
-    entry_amount_inr: int
     spot_bonus_bps: int
-    monthly_return_inr: int
     monthly_return_usd_cents: int
     term_months: int
     referral_rates_bps: tuple[int, ...]
@@ -112,14 +105,17 @@ TIERS: dict[str, AccountTier] = {
         code="finpulse",
         name="Hopesscale",
         entry_amount_usd_cents=ACCOUNT_DEPOSIT_CENTS,
-        entry_amount_inr=105_000,
         spot_bonus_bps=500,
-        monthly_return_inr=13_000,
         monthly_return_usd_cents=12_381,
         term_months=15,
         referral_rates_bps=REFERRAL_RATES_BPS,
-        description="₹6,500 on the 10th and 25th for 15 months per $1,000 invested.",
-    ),
+        description=(
+            "Minimum deposit of $500. A 5% one-time deposit bonus "
+            "applies to the verified deposit. Monthly returns are "
+            "calculated at 12.381% of the actual account principal "
+            "and distributed in two scheduled installments on the "
+            "10th and 25th for 15 months."),
+        ),
 }
 TIER_CHOICES = [(tier.code, tier.name) for tier in TIERS.values()]
 REFERRAL_RATES_BY_TIER = {

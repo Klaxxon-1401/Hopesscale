@@ -1282,7 +1282,7 @@ input[type="password"]::-ms-reveal {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px 18px;
-  margin-top: 12px;
+  margin: 12px var(--space-xl) 0;
   color: var(--muted);
   font-size: var(--text-sm);
 }

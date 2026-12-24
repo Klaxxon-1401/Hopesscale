@@ -107,13 +107,14 @@ def index():
     # current unpaid installment's display-only accrual, less completed
     # withdrawal debits. Daily accrual is not posted as a second credit.
     dashboard_total_cents = (
-        int(deposit_amount_cents)
-        + int(spot_bonus_cents)
+        int(spot_bonus_cents)
         + int(scheduled_return_earned_cents)
         + int(referral_commission_cents)
         + int(accrual["accrued_cents"])
         - int(completed_withdrawal_debit_cents)
     )
+
+    dashboard_total_cents = max(0, dashboard_total_cents)
 
     pending_requests = db.session.scalar(
         select(func.count(Transaction.id)).where(

@@ -230,8 +230,8 @@ def test_daily_breakdown_is_display_only_and_not_double_credited(app, client, mo
     login(client, user.email)
     dashboard = client.get("/dashboard")
     assert dashboard.status_code == 200
-    assert b"Daily return progress" in dashboard.data
+    assert b"Daily Return Accrued" in dashboard.data
     assert b"$8.26 estimated per day" in dashboard.data
     assert b"Five-level commission summary" in dashboard.data
     assert b"Daily accrual is a display-only breakdown" in dashboard.data
-    assert b"Total account value to date" in dashboard.data
+    assert b"Total Earnings" in dashboard.data
