@@ -10,7 +10,7 @@ from typing import Iterable, Sequence
 
 _CURRENCY_RE = re.compile(r"^\d{1,16}(?:\.\d{1,2})?$")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_REFERRAL_RE = re.compile(r"^[A-Z0-9]{4,16}$")
+_REFERRAL_RE = re.compile(r"^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 

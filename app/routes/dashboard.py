@@ -12,7 +12,7 @@ from ..security import login_required
 from ..services.investments import portfolio_summary, payout_accrual_summary
 from ..constants import REFERRAL_LEVELS
 from ..services.wallet import wallet_totals
-from ..utils import build_area_chart
+from ..utils import build_area_chart, utc_today
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -75,10 +75,16 @@ def index():
         tx.amount_cents for tx in completed_returns
         if (tx.details or {}).get("credit_type") == "deposit_bonus"
     )
-    scheduled_return_earned_cents = sum(
+    daily_return_earned_cents = sum(
         tx.amount_cents for tx in completed_returns
-        if (tx.details or {}).get("scheduled_on")
-        or (tx.details or {}).get("credit_type") == "daily_deposit_growth"
+        if (tx.details or {}).get("credit_type") == "daily_deposit_growth"
+    )
+    today_utc = utc_today()
+    daily_return_credited_today_cents = sum(
+        tx.amount_cents for tx in completed_returns
+        if (tx.details or {}).get("credit_type") == "daily_deposit_growth"
+        and tx.settled_at is not None
+        and tx.settled_at.date() == today_utc
     )
     referral_transactions = db.session.scalars(
         select(Transaction).where(
@@ -102,15 +108,13 @@ def index():
         }
         for level in REFERRAL_LEVELS
     ]
-    # Show a lifetime-to-date account figure: verified principal plus all
-    # earned bonuses, scheduled credits and referral commissions, plus the
-    # current unpaid installment's display-only accrual, less completed
-    # withdrawal debits. Daily accrual is not posted as a second credit.
+    # Total earnings include only credits actually posted to the wallet. The
+    # daily return is credited once per completed 24-hour period; there is no
+    # additional unpaid accrual added to this figure.
     dashboard_total_cents = (
         int(spot_bonus_cents)
-        + int(scheduled_return_earned_cents)
+        + int(daily_return_earned_cents)
         + int(referral_commission_cents)
-        + int(accrual["accrued_cents"])
         - int(completed_withdrawal_debit_cents)
     )
 
@@ -137,7 +141,9 @@ def index():
         daily_accrual_cents=accrual["accrued_cents"],
         daily_accrual_target_cents=accrual["target_cents"],
         spot_bonus_cents=spot_bonus_cents,
-        scheduled_return_earned_cents=scheduled_return_earned_cents,
+        scheduled_return_earned_cents=daily_return_earned_cents,
+        daily_return_earned_cents=daily_return_earned_cents,
+        daily_return_credited_today_cents=daily_return_credited_today_cents,
         referral_commission_cents=referral_commission_cents,
         referral_commission_rows=referral_commission_rows,
         dashboard_total_cents=dashboard_total_cents,

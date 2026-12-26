@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, flash, g, redirect, render_template, url_for
+from flask import Blueprint, current_app, flash, g, redirect, render_template, url_for
 from sqlalchemy import select
 
 from ..constants import WITHDRAWAL_REQUEST_DAYS
@@ -17,7 +17,8 @@ from ..services.wallet import (
     request_deposit,
     request_withdrawal,
     wallet_totals,
-    withdrawal_sources,
+    maximum_net_withdrawal_cents,
+    eligible_earnings_summary,
 )
 
 wallet_bp = Blueprint("wallet", __name__, url_prefix="/wallet")
@@ -32,26 +33,24 @@ def _wallet_context(
     pending_withdrawals = _query_transactions(g.user, kind="withdrawal")
     recent = _query_transactions(g.user, kind=None, pending=False)
     totals = wallet_totals(g.user)
-    accounts, affiliate = withdrawal_sources(g.user)
+    eligible_earnings = eligible_earnings_summary(g.user)
+    totals["available_cents"] = eligible_earnings["available_earnings_cents"]
     today = utc_today()
     next_month = add_months(today.replace(day=1), 1)
     next_window = next(
         (today.replace(day=day) for day in WITHDRAWAL_REQUEST_DAYS if day > today.day),
         next_month.replace(day=WITHDRAWAL_REQUEST_DAYS[0]),
     )
-    for account in accounts.values():
-        account["withdrawable"] = (
-            max(0, min(account["available"], account["payout_limit"], totals["available_cents"]))
-            if today.day in WITHDRAWAL_REQUEST_DAYS and account["available"] > 0 else 0
-        )
+    maximum_net = maximum_net_withdrawal_cents(totals["available_cents"])
     addresses = available_deposit_addresses()
     if deposit_form is None:
         deposit_form = DepositForm(network="")
     return {
         "totals": totals,
-        "withdrawal_accounts": accounts.values(),
-        "has_eligible_account": any(a["withdrawable"] > 0 for a in accounts.values()),
-        "affiliate_available": max(0, min(affiliate, totals["available_cents"])),
+        "available_earnings_cents": totals["available_cents"],
+        "eligible_earnings": eligible_earnings,
+        "maximum_net_withdrawal_cents": maximum_net,
+        "has_withdrawable_earnings": maximum_net >= current_app.config["WITHDRAWAL_MIN_CENTS"],
         "withdrawal_open": today.day in WITHDRAWAL_REQUEST_DAYS,
         "next_withdrawal_window": next_window,
         "deposit_form": deposit_form,
@@ -129,8 +128,6 @@ def withdraw():
                 amount_cents=form.amount.cents,
                 network=form.network.data,
                 destination_address=form.destination_address.data,
-                account_id=form.account_id.data,
-                include_affiliate=form.include_affiliate.data,
             )
         except ServiceError as exc:
             flash(exc.message, "error")

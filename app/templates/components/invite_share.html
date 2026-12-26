@@ -1,0 +1,41 @@
+{% from "components/ui.html" import icon %}
+
+{% macro invite_share_card(invite_link, member_id) %}
+<section class="panel invite-share-panel invite-share-panel-compact" aria-labelledby="invite-share-title">
+  <div class="invite-share-heading">
+    <div>
+      <span class="panel-eyebrow">Your member invitation</span>
+      <h2 id="invite-share-title">Share your ID or registration link</h2>
+    </div>
+    <p class="invite-share-help">Share either item separately. The link opens the registration page with your ID attached.</p>
+  </div>
+
+  <div class="invite-share-fields">
+    <div class="invite-share-field">
+      <span class="invite-share-label">Member ID</span>
+      <div class="invite-share-value-row">
+        <strong class="invite-share-id">{{ member_id }}</strong>
+        <button class="copy-button invite-share-copy" type="button" data-copy="{{ member_id }}" aria-label="Copy member ID" title="Copy member ID">{{ icon("copy", 15) }}</button>
+      </div>
+    </div>
+    <div class="invite-share-field">
+      <span class="invite-share-label">Registration link</span>
+      <div class="invite-share-value-row invite-share-url-row">
+        <a class="invite-share-link" href="{{ invite_link }}" target="_blank" rel="noopener noreferrer" title="{{ invite_link }}">{{ invite_link }}</a>
+        <button class="button button-secondary button-small invite-share-copy-link" type="button" data-copy="{{ invite_link }}">{{ icon("copy", 13) }} Copy link</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="invite-share-actions" aria-label="Separate member ID and registration link sharing">
+    <a class="invite-share-action invite-share-whatsapp" href="https://wa.me/?text={{ ('Hopesscale Member ID: ' ~ member_id)|urlencode }}" target="_blank" rel="noopener noreferrer">WhatsApp ID</a>
+    <a class="invite-share-action invite-share-whatsapp-link" href="https://wa.me/?text={{ invite_link|urlencode }}" target="_blank" rel="noopener noreferrer">WhatsApp link</a>
+    <a class="invite-share-action" href="https://t.me/share/url?url={{ invite_link|urlencode }}" target="_blank" rel="noopener noreferrer">Telegram</a>
+    <a class="invite-share-action" href="https://www.facebook.com/sharer/sharer.php?u={{ invite_link|urlencode }}" target="_blank" rel="noopener noreferrer">Facebook</a>
+    <a class="invite-share-action" href="https://twitter.com/intent/tweet?url={{ invite_link|urlencode }}" target="_blank" rel="noopener noreferrer">X</a>
+    <a class="invite-share-action" href="https://www.linkedin.com/sharing/share-offsite/?url={{ invite_link|urlencode }}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    <button class="button button-secondary button-small invite-share-native" type="button" data-native-share data-share-title="Hopesscale registration link" data-share-url="{{ invite_link }}">{{ icon("send", 14) }} Share link…</button>
+  </div>
+  <p class="invite-share-note">WhatsApp ID sends only your ID. The other share options send only the registration link. Recipients choose whether to open it and register.</p>
+</section>
+{% endmacro %}

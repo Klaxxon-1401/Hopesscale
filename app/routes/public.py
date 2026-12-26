@@ -6,7 +6,7 @@ from flask import Blueprint, abort, jsonify, redirect, render_template, url_for
 from sqlalchemy import select, text
 
 from ..models import User
-from ..utils import normalize_referral_code
+from ..utils import is_valid_referral_code, normalize_referral_code
 
 from ..extensions import db, limiter
 
@@ -25,7 +25,7 @@ def landing():
 def referral_link(referral_id: str):
     """Resolve a public referral ID and pass it into signup."""
     code = normalize_referral_code(referral_id)
-    if not code:
+    if not is_valid_referral_code(code):
         abort(404)
 
     referrer = db.session.scalar(

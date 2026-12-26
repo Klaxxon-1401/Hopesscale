@@ -11,11 +11,11 @@
       <span class="eyebrow">{{ icon("shield", 16) }} Admin panel</span>
       <h1>Deposit and withdrawal requests</h1>
       <p>
-        Confirm deposits after they arrive. Each verified deposit of $500 or more
-        receives a 5% one-time deposit bonus and opens an account. Monthly returns
-        are calculated at 12.381% of the actual account principal and distributed
-        in two scheduled installments on the 10th and 25th for 15 months.
-        Daily progress is display-only. Withdrawals include the existing 1% service fee.
+        Confirm deposits only after manual transfer verification. Each verified
+        deposit of $500 or more receives a 5% one-time bonus and opens an account.
+        The 12.381% monthly return is divided by the actual calendar-month days
+        and credited daily after each completed 24-hour period for 15 months.
+        Members may request withdrawals only on the 10th and 25th (UTC); the 1% service fee applies.
       </p>
     </div>
     <div class="page-actions">
@@ -28,6 +28,11 @@
     <div class="stat-card">
       <span class="stat-label">Pending deposits</span>
       <span class="stat-value">${{ "{:,.2f}".format(total_pending_deposits / 100) }}</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Completed deposits</span>
+      <span class="stat-value">${{ "{:,.2f}".format(completed_deposit_total_cents / 100) }}</span>
+      <small>{{ completed_deposit_count }} verified deposits</small>
     </div>
     <div class="stat-card">
       <span class="stat-label">Pending withdrawals</span>
@@ -44,10 +49,14 @@
   </div>
 
   <!-- Pending Deposits -->
-  <section class="section-card">
+  <section class="section-card" id="pending-deposits">
     <div class="section-head">
       <h3>{{ icon("download", 18) }} Pending deposits</h3>
       <span class="section-count">{{ pending_deposits|length }} request{% if pending_deposits|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="inline-notice" role="note">
+      <span class="inline-notice-icon">{{ icon("shield", 16) }}</span>
+      <p><strong>Manual verification required.</strong> A valid-looking hash does not prove payment. Open the chain explorer and verify successful status, correct network, genuine USDT token, sender, configured receiving address, actual amount and confirmations before approving.</p>
     </div>
     {% if pending_deposits %}
     <div class="table-wrapper">
@@ -55,13 +64,13 @@
         <thead>
           <tr>
             <th>Reference</th>
-            <th>User</th>
-            <th>Amount</th>
-            <th>Network</th>
-            <th>Source address</th>
-            <th>TX hash</th>
+            <th>Member</th>
+            <th>Requested</th>
+            <th>Network / asset</th>
+            <th>Sender / receiver</th>
+            <th>Submitted transaction</th>
             <th>Created</th>
-            <th>Actions</th>
+            <th>Review action</th>
           </tr>
         </thead>
         <tbody>
@@ -69,43 +78,60 @@
           {% set plan = tiers[tx.user.tier_code] %}
           {% set bonus_bps = plan.spot_bonus_bps %}
           {% set valid_deposit = tx.amount_cents >= plan.entry_amount_usd_cents %}
+          {% set txid = tx.details.get("user_transaction_id") or tx.external_reference or "" %}
+          {% set local_demo = tx.details.get("verification_mode") == "local_demo" or txid.startswith("LOCAL-TEST-") or tx.details.get("provider") == "manual-demo" %}
           <tr>
             <td><span class="reference">{{ tx.reference }}</span></td>
             <td>
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
               <br><small class="admin-table-detail">{{ tx.user.email }}</small>
+              <br><small class="admin-table-detail">Member ID: {{ tx.user.referral_code }}</small>
             </td>
             <td>
-              <span class="amount positive">${{ "{:,.2f}".format(tx.amount_cents / 100) }}</span>
-              {% if valid_deposit %}<br><small>{{ bonus_bps / 100 }}% spot bonus: ${{ "{:,.2f}".format((tx.amount_cents * bonus_bps + 5000) // 10000 / 100) }} · 12.381% monthly return, split between the 10th and 25th</small>
-              {% else %}<br><small>Requires a deposit of at least $500.</small>{% endif %}
+              <span class="amount positive">{{ tx.amount_cents|money }}</span>
+              <br><small>{{ bonus_bps / 100 }}% bonus if approved · min. $500</small>
             </td>
             <td>
-              <span class="network-badge">{{ networks.get(tx.details.network, tx.details.network|default("—")|title) }}</span>
-              {% if tx.details.get("platform_address") %}<small class="admin-receiving-address">Receiving address <code>{{ tx.details.platform_address }}</code></small>{% endif %}
+              <span class="network-badge">{{ networks.get(tx.details.get("network"), tx.details.get("network", "—")|title) }}</span>
+              <br><strong>{{ tx.details.get("asset") or "USDT" }}</strong>
             </td>
             <td>
-              <code class="admin-table-detail">{{ tx.details.source_address|default("—") }}</code>
-              {% if tx.details.get("user_transaction_id") %}
-              <p class="admin-tx-id">User TX: {{ tx.details.user_transaction_id }}</p>
-              {% endif %}
+              <small class="admin-table-detail">From</small>
+              <code class="admin-table-detail">{{ tx.details.get("source_address", "—") }}</code>
+              <small class="admin-table-detail">To</small>
+              <code class="admin-table-detail">{{ tx.details.get("platform_address", "—") }}</code>
             </td>
             <td>
-              {% if tx.external_reference %}
-              <code class="admin-table-reference">{{ tx.external_reference }}</code>
-              {% else %}
-              <span class="admin-table-detail">—</span>
+              <code class="admin-table-reference">{{ txid or "—" }}</code>
+              {% if local_demo %}
+              <small class="status-badge status-pending">Local demo · no chain verification</small>
+              {% elif tx.details.get("network") == "bsc" and txid %}
+              <a href="https://bscscan.com/tx/{{ txid|urlencode }}" target="_blank" rel="noopener noreferrer">Open BscScan</a>
+              {% elif tx.details.get("network") == "tron" and txid %}
+              <a href="https://tronscan.org/#/transaction/{{ txid|urlencode }}" target="_blank" rel="noopener noreferrer">Open TronScan</a>
               {% endif %}
             </td>
             <td class="admin-table-detail">{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
             <td>
-              <div class="withdrawal-actions">
+              <div class="withdrawal-actions deposit-review-actions">
                 <form method="post" action="{{ url_for('admin.approve_deposit', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <label>Verified deposit transaction ID (required)
-                    <input class="external-tx-input" name="external_transaction_id" required maxlength="128">
+                  <label>Verified USDT received (ledger records 1 USDT as $1.00)
+                    <input class="external-tx-input" type="number" name="verified_amount" min="500" step="0.01" value="{{ '%.2f'|format(tx.amount_cents / 100) }}" required>
+                    <small>Enter the token amount shown in the verified transfer. This amount determines principal, bonus and commissions.</small>
                   </label>
-                  <button class="button button-primary button-sm" type="submit" {% if not valid_deposit %}disabled{% endif %}>{{ icon("check", 14) }} Verify + credit bonus</button>
+                  <label>Verified transaction hash
+                    <input class="external-tx-input" name="external_transaction_id" value="{{ txid }}" required maxlength="128">
+                  </label>
+                  <label class="deposit-review-check">
+                    <input type="checkbox" name="review_acknowledged" value="yes" required>
+                    {% if local_demo %}
+                    I confirm this is a local test request only; no real transfer is being claimed.
+                    {% else %}
+                    I checked success, network, USDT token, sender, receiving address, amount and confirmations in the explorer.
+                    {% endif %}
+                  </label>
+                  <button class="button button-primary button-sm" type="submit" {% if not valid_deposit %}disabled{% endif %}>{{ icon("check", 14) }} Approve verified deposit</button>
                 </form>
                 <form method="post" action="{{ url_for('admin.reject_deposit', transaction_id=tx.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -126,8 +152,73 @@
     {% endif %}
   </section>
 
+  <!-- Completed Deposits -->
+  <section class="section-card" id="completed-deposits">
+    <div class="section-head">
+      <h3>{{ icon("check-circle", 18) }} Recently completed deposits</h3>
+      <span class="section-count">{{ completed_deposit_count }} verified · latest {{ completed_deposits|length }}</span>
+    </div>
+    {% if completed_deposits %}
+    <div class="table-wrapper">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>Reference</th>
+            <th>Member</th>
+            <th>Requested</th>
+            <th>Verified amount</th>
+            <th>Network / asset</th>
+            <th>Transaction hash</th>
+            <th>Account</th>
+            <th>Reviewed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tx in completed_deposits %}
+          {% set details = tx.details or {} %}
+          {% set txid = details.get("verified_tx_hash") or tx.external_reference or details.get("user_transaction_id") or "—" %}
+          <tr>
+            <td><span class="reference">{{ tx.reference }}</span></td>
+            <td>
+              <strong>{{ tx.user.full_name }}</strong><br>
+              <small class="admin-table-detail">{{ tx.user.email }}</small><br>
+              <small class="admin-table-detail">ID: {{ tx.user.referral_code }}</small>
+            </td>
+            <td>{{ details.get("requested_amount_cents", tx.amount_cents)|money }}</td>
+            <td><strong class="amount positive">{{ details.get("verified_amount_cents", tx.amount_cents)|money }}</strong></td>
+            <td>
+              <span class="network-badge">{{ networks.get(details.get("verified_network", details.get("network")), details.get("network", "—")|title) }}</span><br>
+              <small>{{ details.get("verified_asset", details.get("asset", "USDT")) }}</small>
+            </td>
+            <td>
+              <code class="admin-table-reference">{{ txid }}</code><br>
+              {% if details.get("verification_mode") == "local_demo" %}
+              <small class="status-badge status-pending">Local demo · simulated</small>
+              {% elif details.get("verified_network", details.get("network")) == "bsc" and txid != "—" %}
+              <a href="https://bscscan.com/tx/{{ txid|urlencode }}" target="_blank" rel="noopener noreferrer">Open BscScan</a>
+              {% elif details.get("verified_network", details.get("network")) == "tron" and txid != "—" %}
+              <a href="https://tronscan.org/#/transaction/{{ txid|urlencode }}" target="_blank" rel="noopener noreferrer">Open TronScan</a>
+              {% else %}
+              <small class="admin-table-detail">{{ details.get("verification_status", "reviewed") }}</small>
+              {% endif %}
+            </td>
+            <td>{{ tx.investment.account_code if tx.investment else "—" }}</td>
+            <td class="admin-table-detail">{{ tx.settled_at.strftime("%Y-%m-%d %H:%M") if tx.settled_at else tx.created_at.strftime("%Y-%m-%d %H:%M") }}<br><small>{{ details.get("reviewed_by", "") }}</small></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      {{ icon("inbox", 32) }}
+      <p class="admin-empty-copy">No completed deposits yet.</p>
+    </div>
+    {% endif %}
+  </section>
+
   <!-- Pending Withdrawals -->
-  <section class="section-card">
+  <section class="section-card" id="pending-withdrawals">
     <div class="section-head">
       <h3>{{ icon("upload", 18) }} Pending withdrawals</h3>
       <span class="section-count">{{ pending_withdrawals|length }} request{% if pending_withdrawals|length != 1 %}s{% endif %}</span>
@@ -155,6 +246,7 @@
             <td>
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
               <br><small class="admin-table-detail">{{ tx.user.email }}</small>
+              <br><small class="admin-table-detail">Member ID: {{ tx.user.referral_code }}</small>
             </td>
             <td><span class="amount negative">${{ "{:,.2f}".format(tx.details.get("requested_net_cents", tx.amount_cents) / 100) }}</span></td>
             <td>${{ "{:,.2f}".format(tx.details.get("service_fee_cents", 0) / 100) }}</td>

@@ -1,4 +1,4 @@
-"""Flask CLI commands for local setup and scheduled return settlement."""
+"""Flask CLI commands for local setup and scheduled daily return settlement."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from .models import (
     DepositReferralCommission, Investment, Referral, ReferralCommission, Tenant, Transaction, User, Wallet,
 )
 from .models.investment import generate_account_code
+from .models.user import generate_referral_code
 from .seed import (
     create_demo_operations,
     ensure_demo_accounts,
@@ -22,7 +23,7 @@ from .seed import (
     seed_demo,
 )
 from .services.investments import credit_due_returns
-from .utils import normalize_email
+from .utils import is_valid_referral_code, normalize_email
 
 
 
@@ -69,6 +70,45 @@ def wipe_test_users_command(admin_email: str, confirm: str) -> None:
     click.echo(
         f"Removed all non-admin users and platform activity. Preserved {admin_email}, "
         "the admin wallet, and the admin tenant."
+    )
+
+
+@click.command("migrate-member-ids")
+@click.option("--confirm", required=True, help='Must be exactly "MIGRATE".')
+@with_appcontext
+def migrate_member_ids_command(confirm: str) -> None:
+    """Replace legacy member IDs with unique ten-character IDs.
+
+    Existing invite URLs for IDs that are changed will stop working.
+    Historical Referral.code_used values remain as signup audit snapshots.
+    """
+    if confirm != "MIGRATE":
+        raise click.ClickException('--confirm must exactly match "MIGRATE".')
+
+    users = list(db.session.scalars(select(User).order_by(User.created_at, User.id)).all())
+    used_codes = {user.referral_code for user in users if user.referral_code}
+    updated = 0
+    try:
+        for user in users:
+            if is_valid_referral_code(user.referral_code):
+                continue
+            for _ in range(100):
+                candidate = generate_referral_code()
+                if candidate not in used_codes:
+                    user.referral_code = candidate
+                    used_codes.add(candidate)
+                    updated += 1
+                    break
+            else:
+                raise click.ClickException("Could not allocate a unique member ID. No changes were saved.")
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    click.echo(
+        f"Updated {updated} member ID(s) to the ten-character format; "
+        f"{len(users) - updated} already complied."
     )
 
 
@@ -237,11 +277,11 @@ def seed_demo_command() -> None:
     "as_of",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=None,
-    help="Catch up returns due on or before this date (default: today).",
+    help="Catch up completed 24-hour daily return credits through this date (default: now).",
 )
 @with_appcontext
 def credit_returns_command(as_of: datetime | None) -> None:
-    """Settle every due monthly return (scheduler entry point)."""
+    """Post every daily return credit whose exact 24-hour due time has passed."""
     result = credit_due_returns(as_of=as_of.date() if as_of else None)
     click.echo(
         f"Credited {result.credited_count} return(s), "
@@ -324,10 +364,49 @@ def ensure_tier_columns() -> None:
             )
 
 
+
+@click.command("migrate-deposit-hash-index")
+@click.option("--confirm", required=True, help='Must be exactly "MIGRATE".')
+@with_appcontext
+def migrate_deposit_hash_index_command(confirm: str) -> None:
+    """Install a global unique index for submitted blockchain deposit hashes."""
+    if confirm != "MIGRATE":
+        raise click.ClickException('--confirm must exactly match "MIGRATE".')
+    if current_app.config.get("ENV_NAME") not in {"development", "testing", "production"}:
+        raise click.ClickException("This migration is not available in the selected environment.")
+
+    with db.engine.begin() as connection:
+        tables = set(inspect(connection).get_table_names())
+        if "transactions" not in tables:
+            raise click.ClickException("The transactions table does not exist. Run init-db first.")
+        duplicates = connection.execute(text("""
+            SELECT lower(external_reference), COUNT(*)
+            FROM transactions
+            WHERE kind = 'deposit' AND external_reference IS NOT NULL
+            GROUP BY lower(external_reference)
+            HAVING COUNT(*) > 1
+            LIMIT 10
+        """)).fetchall()
+        if duplicates:
+            examples = ", ".join(str(row[0]) for row in duplicates)
+            raise click.ClickException(
+                "Duplicate deposit transaction hashes exist; reconcile them before adding the unique index: "
+                + examples
+            )
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_deposit_external_reference "
+            "ON transactions (external_reference) "
+            "WHERE kind = 'deposit' AND external_reference IS NOT NULL"
+        )
+
+    click.echo("Global unique index installed for deposit transaction hashes.")
+
 def register_cli(app) -> None:
     app.cli.add_command(set_admin_password_command)
     app.cli.add_command(wipe_test_users_command)
     app.cli.add_command(change_admin_email_command)
+    app.cli.add_command(migrate_member_ids_command)
+    app.cli.add_command(migrate_deposit_hash_index_command)
     app.cli.add_command(init_db_command)
     app.cli.add_command(seed_demo_command)
     app.cli.add_command(ensure_demo_command)

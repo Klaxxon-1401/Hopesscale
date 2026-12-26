@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
 
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from ..constants import PAYOUT_RUN_DAYS, TIERS
+from ..constants import TIERS
 from ..extensions import db
 from ..forms import AdminUserForm
 from ..models import (
@@ -23,14 +22,14 @@ from ..models import (
 )
 from ..security import admin_required
 from ..services.errors import ServiceError
-from ..services.investments import investment_schedule, payout_accrual_summary
-from ..services.payout_forecast import build_payout_forecast
+from ..services.investments import payout_accrual_summary
+from ..services.payout_forecast import build_daily_return_forecast, build_payout_forecast
 from ..services.referrals import get_referral_overview
 from ..utils import (
-    add_months,
     basis_points,
     normalize_email,
     normalize_referral_code,
+    parse_money_to_cents,
     utc_today,
 )
 from ..services.wallet import (
@@ -56,6 +55,19 @@ def _get_pending_deposits():
     )
 
 
+def _get_recent_completed_deposits(limit: int = 50):
+    """Get recent approved deposits so they remain visible after leaving the pending queue."""
+    query = select(Transaction).where(
+        Transaction.kind == "deposit",
+        Transaction.status == "completed",
+    )
+    return list(
+        db.session.scalars(
+            query.order_by(Transaction.settled_at.desc(), Transaction.created_at.desc()).limit(limit)
+        ).all()
+    )
+
+
 def _get_pending_withdrawals():
     """Get all pending withdrawal transactions."""
     query = select(Transaction).where(
@@ -74,15 +86,33 @@ def _get_pending_withdrawals():
 def dashboard():
     """Admin dashboard showing pending operations across all tenants."""
     pending_deposits = _get_pending_deposits()
+    completed_deposits = _get_recent_completed_deposits()
     pending_withdrawals = _get_pending_withdrawals()
 
     # Summary stats
     total_pending_deposits = sum(t.amount_cents for t in pending_deposits)
     total_pending_withdrawals = sum(t.amount_cents for t in pending_withdrawals)
+    completed_deposit_total_cents = int(
+        db.session.scalar(
+            select(func.coalesce(func.sum(Transaction.amount_cents), 0)).where(
+                Transaction.kind == "deposit", Transaction.status == "completed"
+            )
+        ) or 0
+    )
+    completed_deposit_count = int(
+        db.session.scalar(
+            select(func.count(Transaction.id)).where(
+                Transaction.kind == "deposit", Transaction.status == "completed"
+            )
+        ) or 0
+    )
 
     return render_template(
         "admin/dashboard.html",
         pending_deposits=pending_deposits,
+        completed_deposits=completed_deposits,
+        completed_deposit_total_cents=completed_deposit_total_cents,
+        completed_deposit_count=completed_deposit_count,
         pending_withdrawals=pending_withdrawals,
         total_pending_deposits=total_pending_deposits,
         total_pending_withdrawals=total_pending_withdrawals,
@@ -93,7 +123,7 @@ def dashboard():
 @admin_bp.get("/finance")
 @admin_required
 def finance():
-    """Site-wide account totals and scheduled payout obligations."""
+    """Site-wide account totals, daily return credits and withdrawal obligations."""
     today = utc_today()
     accounts = list(db.session.scalars(select(Investment)).all())
     funded_accounts = [account for account in accounts if account.status != "cancelled"]
@@ -136,25 +166,7 @@ def finance():
         ) or 0
     )
 
-    installments_by_date: dict = defaultdict(int)
-    for account in active_accounts:
-        for item in investment_schedule(account):
-            if item.due_on >= today:
-                installments_by_date[item.due_on] += item.amount_cents
-
-    payout_runs = []
-    month_start = today.replace(day=1)
-    for offset in range(25):
-        month = add_months(month_start, offset)
-        for payout_day in PAYOUT_RUN_DAYS:
-            payout_date = month.replace(day=payout_day)
-            if payout_date >= today:
-                payout_runs.append(
-                    {
-                        "date": payout_date,
-                        "amount_cents": installments_by_date.get(payout_date, 0),
-                    }
-                )
+    payout_runs = build_daily_return_forecast(active_accounts, days=30, start_date=today)
 
     return render_template(
         "admin/finance.html",
@@ -171,26 +183,42 @@ def finance():
         pending_withdrawal_count=len(pending_withdrawals),
         withdrawal_net_cents=withdrawal_net_cents,
         payout_runs=payout_runs,
-        upcoming_account_payout_cents=sum(installments_by_date.values()),
+        upcoming_account_payout_cents=sum(row["amount_cents"] for row in payout_runs),
     )
 
 
 @admin_bp.post("/deposits/<uuid:transaction_id>/approve")
 @admin_required
 def approve_deposit(transaction_id: uuid.UUID):
-    """Confirm external receipt and credit the user's wallet."""
+    """Approve after an explicit explorer review and record the actual amount received."""
+    if request.form.get("review_acknowledged") != "yes":
+        flash("Confirm that you reviewed the transfer details before approving this deposit.", "error")
+        return redirect(url_for("admin.dashboard"))
+
+    try:
+        verified_amount_cents = parse_money_to_cents(request.form.get("verified_amount"))
+    except ValueError as exc:
+        flash(f"Enter the actual USDT amount received: {exc}", "error")
+        return redirect(url_for("admin.dashboard"))
+
     try:
         transaction = admin_confirm_deposit(
-            transaction_id=transaction_id, admin_email=g.user.email,
+            transaction_id=transaction_id,
+            admin_email=g.user.email,
             external_tx_id=request.form.get("external_transaction_id", ""),
+            verified_amount_cents=verified_amount_cents,
         )
     except ServiceError as exc:
         flash(exc.message, "error")
     else:
         bonus_bps = TIERS[transaction.user.tier_code].spot_bonus_bps
         bonus_cents = basis_points(transaction.amount_cents, bonus_bps)
+        investment = db.session.get(Investment, transaction.investment_id)
+        account_code = investment.account_code if investment else "new account"
         flash(
-            f"Deposit {transaction.reference} approved. Account {db.session.get(Investment, transaction.investment_id).account_code} opened for {transaction.user.full_name}; a ${bonus_cents / 100:,.2f} spot bonus was added to their wallet.",
+            f"Deposit {transaction.reference} approved for the verified amount "
+            f"${transaction.amount_cents / 100:,.2f} USDT. Account {account_code} opened "
+            f"for {transaction.user.full_name}; ${bonus_cents / 100:,.2f} spot bonus credited.",
             "success",
         )
     return redirect(url_for("admin.dashboard"))
@@ -282,6 +310,7 @@ def users():
         for user_id in user_ids
     }
     pending_deposit_counts = {user_id: 0 for user_id in user_ids}
+    verified_deposit_totals = {user_id: 0 for user_id in user_ids}
     account_counts = {user_id: 0 for user_id in user_ids}
     if user_ids:
         count_rows = db.session.execute(
@@ -305,6 +334,16 @@ def users():
             .group_by(Transaction.user_id)
         ).all():
             pending_deposit_counts[user_id] = int(count)
+        for user_id, total_cents in db.session.execute(
+            select(Transaction.user_id, func.coalesce(func.sum(Transaction.amount_cents), 0))
+            .where(
+                Transaction.user_id.in_(user_ids),
+                Transaction.kind == "deposit",
+                Transaction.status == "completed",
+            )
+            .group_by(Transaction.user_id)
+        ).all():
+            verified_deposit_totals[user_id] = int(total_cents)
         for user_id, count in db.session.execute(
             select(Investment.user_id, func.count(Investment.id))
             .where(
@@ -320,6 +359,7 @@ def users():
         users=users_with_wallets,
         withdrawal_counts=withdrawal_counts,
         pending_deposit_counts=pending_deposit_counts,
+        verified_deposit_totals=verified_deposit_totals,
         account_counts=account_counts,
         page=page,
         per_page=per_page,

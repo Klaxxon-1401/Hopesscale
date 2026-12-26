@@ -1,0 +1,13 @@
+[Unit]
+Description=Hopesscale daily return credit settlement
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=hopesscale
+Group=hopesscale
+WorkingDirectory=/srv/hopesscale/app
+EnvironmentFile=/etc/hopesscale.env
+ExecStart=/srv/hopesscale/venv/bin/flask --app run.py credit-returns

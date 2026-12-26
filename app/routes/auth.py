@@ -26,7 +26,7 @@ from ..services.password_reset import (
     make_password_reset_token,
     send_password_reset_email,
 )
-from ..utils import normalize_email, normalize_referral_code, safe_redirect_target
+from ..utils import is_valid_referral_code, normalize_email, normalize_referral_code, safe_redirect_target
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -40,7 +40,7 @@ def _home_for_user(user: User) -> str:
 
 def _referrer_preview(code: str) -> User | None:
     normalized = normalize_referral_code(code)
-    if not normalized:
+    if not is_valid_referral_code(normalized):
         return None
     return db.session.scalar(
         select(User).where(

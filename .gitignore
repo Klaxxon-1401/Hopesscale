@@ -26,3 +26,18 @@ instance/
 qa-screenshots/
 
 .venv_old/
+
+# Local update archives and duplicate project copies
+/Hopesscale/
+/Hopesscale_*.zip
+/Hopesscale_daily_returns_withdrawal_windows_update/
+/Hopesscale_deposit_review_update_v2/
+/VPS_ssh/
+
+# Local update instructions and maintenance scripts
+/README_AFFILIATE_INVITE_LAYOUT_UPDATE*.txt
+/README_DAILY_RETURNS_WITHDRAWAL_WINDOWS.txt
+/README_DEPOSIT_REVIEW_UPDATE.txt
+/README_FIRST.txt
+/reset_local_member_activity.py
+/Hopesscale-current-source.zip

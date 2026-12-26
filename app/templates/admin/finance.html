@@ -2,7 +2,7 @@
 {% from "components/ui.html" import icon %}
 
 {% block title %}Finance &amp; logistics · Admin{% endblock %}
-{% block meta_description %}Site-wide account totals, daily progress and scheduled payout dates.{% endblock %}
+{% block meta_description %}Site-wide account totals, daily return credits and withdrawal obligations.{% endblock %}
 
 {% block app_content %}
 <div class="shell admin-shell admin-finance-shell">
@@ -10,7 +10,7 @@
     <div class="page-head-copy">
       <span class="eyebrow">{{ icon("chart", 16) }} Admin overview</span>
       <h1>Finance &amp; logistics</h1>
-      <p>Account totals, wallet obligations and scheduled account payouts.</p>
+      <p>Account totals, daily return credits and withdrawal obligations.</p>
     </div>
     <div class="page-actions">
       <a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">{{ icon("shield", 16) }} Wallet review</a>
@@ -26,12 +26,12 @@
     <article class="stat-card finance-stat-card">
       <span class="stat-label">Daily return progress</span>
       <strong class="stat-value">{{ daily_progress_rate_cents|money }} / day</strong>
-      <small>Across {{ active_account_count }} active accounts · display-only share of each account's 12.381% monthly return</small>
+      <small>Across {{ active_account_count }} active accounts · estimated daily share, posted after each completed 24-hour period</small>
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Next scheduled account payouts</span>
+      <span class="stat-label">Next daily return credit total</span>
       <strong class="stat-value">{{ (payout_runs[0].amount_cents if payout_runs else 0)|money }}</strong>
-      <small>{{ payout_runs[0].date|date("%b %d, %Y") if payout_runs else "No upcoming run" }}</small>
+      <small>Across active accounts due on {{ payout_runs[0].date|date("%b %d, %Y") if payout_runs else "no upcoming date" }}</small>
     </article>
     <article class="stat-card finance-stat-card">
       <span class="stat-label">Pending withdrawals to send</span>
@@ -53,30 +53,30 @@
   <section class="section-card finance-payout-section" aria-labelledby="finance-payout-title">
     <div class="section-head">
       <div>
-        <span class="panel-eyebrow">Upcoming 25 months</span>
-        <h2 id="finance-payout-title">Scheduled account payouts</h2>
+        <span class="panel-eyebrow">Upcoming 30 days</span>
+        <h2 id="finance-payout-title">Daily return credit forecast</h2>
       </div>
       <span class="section-count">{{ upcoming_account_payout_cents|money }} total</span>
     </div>
     <p class="finance-note">
-      These totals represent the two scheduled monthly installments for each
-      active account, calculated from its actual principal at the 12.381%
-      monthly return rate. Daily progress is included in these installments
-      and is not an additional credit. Pending user withdrawal requests are
-      listed separately above and still need admin review.
+      These are daily return credits calculated from each active account's
+      actual principal. Each monthly return is divided by the actual number of
+      calendar days, and a daily credit becomes eligible after a completed
+      24-hour period from deposit approval. The 10th and 25th are withdrawal
+      request dates only (UTC); withdrawal requests are listed separately above.
     </p>
     <div class="table-wrapper">
       <table class="admin-table finance-payout-table">
-        <thead><tr><th>Payout date</th><th>Scheduled amount</th><th>Context</th></tr></thead>
+        <thead><tr><th>Daily credit date</th><th>Estimated amount</th><th>Context</th></tr></thead>
         <tbody>
           {% for run in payout_runs %}
           <tr>
             <td>{{ run.date|date("%b %d, %Y") }}</td>
             <td><strong class="amount positive">{{ run.amount_cents|money }}</strong></td>
-            <td>{% if run.amount_cents %}Account installments{% else %}<span class="admin-table-detail">No account installments scheduled</span>{% endif %}</td>
+            <td>{% if run.amount_cents %}Daily returns across active accounts{% else %}<span class="admin-table-detail">No daily credits due</span>{% endif %}</td>
           </tr>
           {% else %}
-          <tr><td colspan="3"><span class="admin-table-detail">No upcoming payout dates.</span></td></tr>
+          <tr><td colspan="3"><span class="admin-table-detail">No upcoming daily return credits.</span></td></tr>
           {% endfor %}
         </tbody>
       </table>

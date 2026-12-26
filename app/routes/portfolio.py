@@ -19,7 +19,7 @@ from ..services.investments import (
     portfolio_summary,
 )
 from ..services.referrals import total_referral_earnings
-from ..services.wallet import wallet_totals
+from ..services.wallet import wallet_totals, eligible_earnings_summary
 
 portfolio_bp = Blueprint("portfolio", __name__, url_prefix="/portfolio")
 
@@ -30,12 +30,27 @@ def _portfolio_context(form: InvestmentForm) -> dict:
         investment.id: investment_schedule(investment, include_paid=False)[:4]
         for investment in summary["active"]
     }
+    complete_schedules = {
+        investment.id: investment_schedule(investment, include_paid=True)
+        for investment in summary["investments"]
+    }
+    schedule_counts = {
+        investment_id: len(items)
+        for investment_id, items in complete_schedules.items()
+    }
+    schedule_totals = {
+        investment_id: sum(item.amount_cents for item in items)
+        for investment_id, items in complete_schedules.items()
+    }
     return {
         "summary": summary,
         "schedules": schedules,
+        "schedule_counts": schedule_counts,
+        "schedule_totals": schedule_totals,
         "form": form,
         "totals": wallet_totals(g.user),
         "referral_earnings_cents": total_referral_earnings(g.user),
+        "eligible_earnings": eligible_earnings_summary(g.user),
         "active_page": "portfolio",
     }
 

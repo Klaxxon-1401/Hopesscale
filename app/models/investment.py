@@ -96,20 +96,32 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     monthly_return_base_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     term_months: Mapped[int] = mapped_column(Integer, nullable=False)
     months_credited: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    installments_credited: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False
+    # The existing database column name is retained for compatibility, but
+    # current deposit-funded accounts use this cursor for completed daily
+    # 24-hour return credits rather than twice-monthly installments.
+    daily_credits_credited: Mapped[int] = mapped_column(
+        "installments_credited", Integer, default=0, server_default="0", nullable=False
     )
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     start_on: Mapped[date] = mapped_column(Date, nullable=False)
     matures_on: Mapped[date] = mapped_column(Date, nullable=False)
-    # next_credit_on is advanced after each successful monthly settlement. It
-    # makes catch-up jobs and missed-payout detection straightforward.
+    # For deposit-funded tier accounts this is the UTC date of the next daily
+    # 24-hour credit; legacy positions retain their monthly next-credit date.
     next_credit_on: Mapped[date] = mapped_column(Date, nullable=False)
 
     user: Mapped["User"] = relationship()
     source_deposit: Mapped["Transaction | None"] = relationship(
         foreign_keys=[source_deposit_id]
     )
+
+    @property
+    def installments_credited(self) -> int:
+        """Backward-compatible alias for the legacy column/attribute name."""
+        return self.daily_credits_credited
+
+    @installments_credited.setter
+    def installments_credited(self, value: int) -> None:
+        self.daily_credits_credited = value
 
     @property
     def display_plan_name(self) -> str:

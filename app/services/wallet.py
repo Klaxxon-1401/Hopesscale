@@ -6,7 +6,8 @@ import uuid
 from datetime import date
 
 from flask import current_app
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models import Investment, Transaction, User, Wallet, utcnow
@@ -28,9 +29,10 @@ from .payments import (
     validate_network,
     validate_source_address,
     validate_tx_hash,
+    is_local_demo_tx_id,
 )
 from .referrals import pay_commissions_for_deposit
-from .investments import create_account_from_verified_deposit, payout_accrual_for_investment
+from .investments import create_account_from_verified_deposit
 
 
 def _validate_amount(amount_cents: int, *, kind: str) -> None:
@@ -68,35 +70,41 @@ def request_deposit(
     _validate_amount(amount_cents, kind="deposit")
     network = validate_network(network)
     source_address = validate_source_address(source_address, network)
-    tx_hash = validate_tx_hash(tx_hash)
 
-    transaction_id = (transaction_id or tx_hash or "").strip()
-    if not transaction_id or len(transaction_id) > 128:
-        raise ServiceError("Enter a transaction ID of up to 128 characters.")
-    tx_hash = tx_hash or transaction_id
-    if tx_hash:
-        duplicate = db.session.scalar(
-            select(Transaction).where(
-                Transaction.tenant_id == user.tenant_id,
-                Transaction.external_reference == tx_hash,
-                Transaction.kind == "deposit",
-            )
-        )
-        if duplicate:
-            raise ServiceError("That transaction hash has already been submitted.")
+    if tx_hash and transaction_id and tx_hash.strip().casefold() != transaction_id.strip().casefold():
+        raise ServiceError("Submit one transaction hash only; the two supplied values differ.")
+    submitted_tx_id = (transaction_id or tx_hash or "").strip()
+    if not submitted_tx_id or len(submitted_tx_id) > 128:
+        raise ServiceError("Enter the blockchain transaction hash.")
+    canonical_tx_id = validate_tx_hash(submitted_tx_id, network)
+    verification_mode = (
+        "local_demo" if is_local_demo_tx_id(canonical_tx_id, network)
+        else "manual_external_review"
+    )
+
+    # One chain transaction can only be credited once, across all members and tenants.
+    duplicate = db.session.scalar(
+        select(Transaction).where(
+            Transaction.kind == "deposit",
+            func.lower(Transaction.external_reference) == canonical_tx_id.casefold(),
+        ).limit(1)
+    )
+    if duplicate:
+        raise ServiceError("That blockchain transaction has already been submitted.")
 
     return _record_deposit_request(
         user=user, amount_cents=amount_cents, network=network, source_address=source_address,
-        platform_address=deposit_address_for(network), tx_hash=tx_hash,
-        transaction_id=transaction_id,
+        platform_address=deposit_address_for(network), tx_hash=canonical_tx_id,
+        transaction_id=canonical_tx_id, verification_mode=verification_mode,
     )
-
 
 def _record_deposit_request(
     *, user: User, amount_cents: int, network: str, source_address: str,
     platform_address: str | None, tx_hash: str | None = None,
-    transaction_id: str | None = None,
+    transaction_id: str | None = None, verification_mode: str | None = None,
 ) -> Transaction:
+    if verification_mode is None:
+        verification_mode = "local_demo" if not platform_address else "manual_external_review"
     details = {
         "network": network,
         "source_address": source_address,
@@ -104,7 +112,13 @@ def _record_deposit_request(
         "asset": "USDT" if platform_address else None,
         "provider": "manual" if platform_address else "manual-demo",
         "user_transaction_id": transaction_id,
+        "requested_amount_cents": amount_cents,
+        "verification_mode": verification_mode,
+        "verification_status": "not_verified",
     }
+    deposit_idempotency_key = (
+        f"deposit:{network}:{tx_hash.casefold()}" if tx_hash else None
+    )
     request = Transaction(
         tenant_id=user.tenant_id,
         user_id=user.id,
@@ -115,11 +129,15 @@ def _record_deposit_request(
         balance_after_cents=None,
         description=f"Deposit via {NETWORKS[network]} awaiting confirmation",
         external_reference=tx_hash,
+        idempotency_key=deposit_idempotency_key,
         details=details,
     )
     db.session.add(request)
     try:
         db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ServiceError("That blockchain transaction has already been submitted.") from exc
     except Exception:
         db.session.rollback()
         raise
@@ -187,12 +205,15 @@ def demo_confirm_deposit(*, user: User, transaction_id: uuid.UUID) -> Transactio
     return request
 
 
-def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str, external_tx_id: str) -> Transaction:
-    """Record an operator-verified deposit and credit its owner's wallet.
+def admin_confirm_deposit(
+    *, transaction_id: uuid.UUID, admin_email: str, external_tx_id: str,
+    verified_amount_cents: int | None = None,
+) -> Transaction:
+    """Approve a deposit after an operator reviews the external transfer.
 
-    Operations verifies the external transfer before calling this method. The
-    pending request itself becomes the completed ledger credit, so retries
-    cannot credit the same request twice.
+    ``verified_amount_cents`` is the actual USDT amount the operator observed
+    in the chain explorer, expressed in USD cents. It drives the deposit
+    credit, account principal, spot bonus, and referral commission calculation.
     """
     request = db.session.scalar(
         select(Transaction).where(Transaction.id == transaction_id).with_for_update()
@@ -201,27 +222,61 @@ def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str, extern
         raise ServiceError("Deposit request not found.", code="not_found")
     if request.status != "pending":
         raise ServiceError("That deposit has already been processed.")
-    _validate_amount(request.amount_cents, kind="deposit")
-    external_tx_id = external_tx_id.strip()
-    if not external_tx_id or len(external_tx_id) > 128:
-        raise ServiceError("Enter the verified deposit transaction ID (up to 128 characters).")
-    submitted = request.details.get("user_transaction_id") or request.external_reference
-    if submitted and submitted != external_tx_id:
+
+    request_details = request.details or {}
+    network = validate_network(request_details.get("network", ""))
+    asset = str(request_details.get("asset") or "USDT").upper()
+    if asset != "USDT":
+        raise ServiceError("Only USDT deposit requests can be approved.")
+    canonical_tx_id = validate_tx_hash(external_tx_id, network)
+    submitted = request_details.get("user_transaction_id") or request.external_reference
+    if submitted and submitted.casefold() != canonical_tx_id.casefold():
         raise ServiceError("The verified transaction ID must match the submitted deposit ID.")
-    request.external_reference = external_tx_id
+
+    duplicate = db.session.scalar(
+        select(Transaction).where(
+            Transaction.kind == "deposit",
+            Transaction.id != request.id,
+            func.lower(Transaction.external_reference) == canonical_tx_id.casefold(),
+        ).limit(1)
+    )
+    if duplicate:
+        raise ServiceError("That blockchain transaction has already been credited to another request.")
+
+    actual_amount_cents = (
+        request.amount_cents if verified_amount_cents is None else int(verified_amount_cents)
+    )
+    _validate_amount(actual_amount_cents, kind="deposit")
+    if actual_amount_cents <= 0:
+        raise ServiceError("Enter the actual USDT amount received.")
+
+    requested_amount_cents = int(
+        (request.details or {}).get("requested_amount_cents", request.amount_cents)
+    )
+    request.amount_cents = actual_amount_cents
+    request.external_reference = canonical_tx_id
 
     wallet = _user_wallet(request.user)
-    wallet.available_balance_cents += request.amount_cents
+    wallet.available_balance_cents += actual_amount_cents
     request.balance_after_cents = wallet.available_balance_cents
     request.status = "completed"
     request.settled_at = utcnow()
+    local_demo = is_local_demo_tx_id(canonical_tx_id, network)
     request.details = {
         **request.details,
+        "requested_amount_cents": requested_amount_cents,
+        "verified_amount_cents": actual_amount_cents,
+        "verified_asset": (request.details or {}).get("asset") or "USDT",
+        "verified_network": network,
+        "verified_tx_hash": canonical_tx_id,
+        "verification_status": "local_demo_simulated" if local_demo else "operator_reviewed",
+        "verification_mode": "local_demo" if local_demo else "manual_external_review",
         "review": "received_and_credited",
         "reviewed_by": f"admin:{admin_email}",
+        "reviewed_at": utcnow().isoformat(),
     }
     bonus_bps = _spot_bonus_bps(request.user)
-    bonus_cents = basis_points(request.amount_cents, bonus_bps)
+    bonus_cents = basis_points(actual_amount_cents, bonus_bps)
     if bonus_cents:
         ledger.credit(
             wallet=wallet,
@@ -240,6 +295,9 @@ def admin_confirm_deposit(*, transaction_id: uuid.UUID, admin_email: str, extern
     pay_commissions_for_deposit(request.user, request)
     try:
         db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ServiceError("That blockchain transaction has already been credited to another request.") from exc
     except Exception:
         db.session.rollback()
         raise
@@ -260,7 +318,9 @@ def admin_reject_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Tran
     request.details = {
         **request.details,
         "review": "rejected",
+        "verification_status": "rejected_by_admin",
         "reviewed_by": f"admin:{admin_email}",
+        "reviewed_at": utcnow().isoformat(),
     }
     try:
         db.session.commit()
@@ -270,77 +330,56 @@ def admin_reject_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Tran
     return request
 
 
-def withdrawal_sources(user: User):
-    """Separate scheduled account payouts from spot/referral credits.
+def maximum_net_withdrawal_cents(available_earnings_cents: int) -> int:
+    """Largest net payout whose 1% fee also fits inside available earnings."""
+    available = max(0, int(available_earnings_cents))
+    net = (available * 10_000) // (10_000 + WITHDRAWAL_FEE_BPS)
+    while net > 0 and net + basis_points(net, WITHDRAWAL_FEE_BPS) > available:
+        net -= 1
+    while net + 1 + basis_points(net + 1, WITHDRAWAL_FEE_BPS) <= available:
+        net += 1
+    return net
 
-    Daily progress is calculated from the next scheduled installment and is
-    display-only. The actual payout is credited once on the 10th or 25th.
+
+def request_withdrawal(
+    *,
+    user: User,
+    amount_cents: int,
+    network: str,
+    destination_address: str,
+    account_id: str | None = None,
+    include_affiliate: bool = False,
+):
+    """Reserve any available earned wallet balance on the 10th or 25th.
+
+    Deposit principal is not withdrawable: verified principal is immediately
+    allocated to its investment account. The wallet contains credited earnings
+    (spot bonuses, daily returns, referral commissions and refunds). The chosen
+    net amount plus the 1% service fee must fit inside that balance. Legacy
+    account_id/include_affiliate form fields are accepted but intentionally
+    ignored; withdrawals now use one combined earnings balance.
     """
-    accounts = db.session.scalars(select(Investment).where(
-        Investment.user_id == user.id, Investment.tenant_id == user.tenant_id,
-        Investment.source_deposit_id.is_not(None),
-    ).order_by(Investment.created_at)).all()
-    sources = {}
-    for account in accounts:
-        progress = payout_accrual_for_investment(account)
-        sources[str(account.id)] = {
-            "id": str(account.id),
-            "daily": int(progress["accrued_cents"] or 0),
-            "required": int(progress["target_cents"] or 0),
-            "daily_rate": int(progress["daily_rate_cents"] or 0),
-            "due_on": progress["due_on"],
-            "payout_limit": (account.monthly_return_cents + 1) // 2,
-            "available": 0,
-        }
-
-    # Spot bonuses, referral commissions and legacy daily credits form the
-    # separate commission/bonus pool. Only scheduled installments count
-    # toward an account's scheduled payout allowance.
-    commission_pool = 0
-    entries = db.session.scalars(select(Transaction).where(
-        Transaction.user_id == user.id, Transaction.tenant_id == user.tenant_id,
-        Transaction.kind.in_(("return", "referral", "withdrawal")),
-        Transaction.status.in_(("pending", "completed")),
-    ))
-    for tx in entries:
-        details = tx.details or {}
-        if tx.kind == "withdrawal":
-            commission_pool -= int(details.get("affiliate_debit_cents", 0))
-            row = sources.get(str(tx.investment_id))
-            if row:
-                row["available"] -= int(details.get("account_debit_cents", 0))
-        elif tx.status == "completed" and tx.kind == "referral":
-            commission_pool += tx.amount_cents
-        elif tx.status == "completed" and tx.kind == "return":
-            if details.get("credit_type") in ("deposit_bonus", "daily_deposit_growth"):
-                commission_pool += tx.amount_cents
-            else:
-                row = sources.get(str(tx.investment_id))
-                if row:
-                    row["available"] += tx.amount_cents
-    return sources, max(0, commission_pool)
-
-
-def request_withdrawal(*, user: User, amount_cents: int, network: str,
-                       destination_address: str, account_id: str, include_affiliate: bool = False):
     if utc_today().day not in WITHDRAWAL_REQUEST_DAYS:
-        raise ServiceError("Withdrawal requests open on the 10th and 25th (UTC).")
-    _user_wallet(user)
-    sources, affiliate = withdrawal_sources(user)
-    row = sources.get(account_id)
-    if not row or row["available"] <= 0:
-        raise ServiceError("No scheduled payout is available for this account yet.")
-    if amount_cents > row["payout_limit"]:
-        raise ServiceError("The withdrawal request cannot exceed one scheduled installment for this account.")
-    debit = amount_cents + basis_points(amount_cents, WITHDRAWAL_FEE_BPS)
-    account_share = min(debit, max(0, row["available"]), row["payout_limit"])
-    affiliate_share = debit - account_share
-    if affiliate_share > (affiliate if include_affiliate else 0):
-        raise ServiceError("The selected earnings cannot cover this amount and its fee.")
-    return _reserve_withdrawal(user=user, amount_cents=amount_cents, network=network,
-        destination_address=destination_address, account_id=uuid.UUID(account_id),
-        allocation={"account_debit_cents": account_share, "affiliate_debit_cents": affiliate_share})
-
+        raise ServiceError("Withdrawal requests open only on the 10th and 25th (UTC).")
+    _validate_amount(amount_cents, kind="withdrawal")
+    wallet = _user_wallet(user)
+    eligible_balance = eligible_earnings_summary(user)["available_earnings_cents"]
+    fee_cents = basis_points(amount_cents, WITHDRAWAL_FEE_BPS)
+    total_debit_cents = amount_cents + fee_cents
+    if total_debit_cents > eligible_balance:
+        maximum = maximum_net_withdrawal_cents(eligible_balance)
+        raise ServiceError(
+            f"The requested amount plus the 1% fee exceeds available earnings. "
+            f"Maximum net withdrawal now: ${maximum / 100:,.2f}."
+        )
+    return _reserve_withdrawal(
+        user=user,
+        amount_cents=amount_cents,
+        network=network,
+        destination_address=destination_address,
+        account_id=None,
+        allocation={"earnings_debit_cents": total_debit_cents},
+    )
 
 def _reserve_withdrawal(*, user: User, amount_cents: int, network: str,
                         destination_address: str, idempotency_key: str | None = None,
@@ -507,7 +546,9 @@ def admin_reject_withdrawal(
     request.details = {
         **request.details,
         "review": "rejected",
+        "verification_status": "rejected_by_admin",
         "reviewed_by": f"admin:{admin_email}",
+        "reviewed_at": utcnow().isoformat(),
     }
     ledger.credit(
         wallet=wallet,
@@ -528,13 +569,63 @@ def admin_reject_withdrawal(
 def credit_due_deposit_growth(
     *, user: User, as_of: date | None = None
 ) -> dict[str, int]:
-    """Deprecated: monthly return is accrued for display and paid by schedule.
+    """Compatibility wrapper that posts due daily credits through the investment service."""
+    from .investments import credit_due_returns
 
-    The monthly return is already split into two scheduled installments.
-    Creating an additional daily ledger credit would count the same return
-    twice, so this compatibility function deliberately posts no transaction.
+    result = credit_due_returns(tenant_id=user.tenant_id, user_id=user.id, as_of=as_of)
+    return {"credited_days": result.credited_count, "credited_cents": result.credited_cents}
+
+
+
+def eligible_earnings_summary(user: User) -> dict[str, int]:
+    """Calculate posted earnings using Dashboard's eligible credit categories.
+
+    Principal and legacy monthly position distributions are excluded. Pending
+    withdrawals reduce spendable funds, but not net earnings until completed.
     """
-    return {"credited_days": 0, "credited_cents": 0}
+    transactions = db.session.scalars(
+        select(Transaction).where(
+            Transaction.tenant_id == user.tenant_id,
+            Transaction.user_id == user.id,
+        )
+    ).all()
+    spot_bonus = daily_returns = referral = completed_withdrawals = pending_withdrawals = 0
+    for tx in transactions:
+        details = tx.details or {}
+        if tx.kind == "return" and tx.status == "completed":
+            credit_type = details.get("credit_type")
+            if credit_type == "deposit_bonus":
+                spot_bonus += int(tx.amount_cents)
+            elif credit_type == "daily_deposit_growth":
+                daily_returns += int(tx.amount_cents)
+        elif tx.kind == "referral" and tx.status == "completed":
+            try:
+                level = int(details.get("level", 0) or 0)
+            except (TypeError, ValueError):
+                level = 0
+            if 1 <= level <= 5:
+                referral += int(tx.amount_cents)
+        elif tx.kind == "withdrawal" and tx.direction == "debit":
+            if tx.status == "completed":
+                completed_withdrawals += int(tx.amount_cents)
+            elif tx.status == "pending":
+                pending_withdrawals += int(tx.amount_cents)
+
+    net_earnings = max(0, spot_bonus + daily_returns + referral - completed_withdrawals)
+    wallet = db.session.scalar(
+        select(Wallet).where(Wallet.user_id == user.id, Wallet.tenant_id == user.tenant_id)
+    )
+    ledger_available = max(0, int(wallet.available_balance_cents)) if wallet else 0
+    spendable = min(ledger_available, max(0, net_earnings - pending_withdrawals))
+    return {
+        "spot_bonus_cents": spot_bonus,
+        "daily_return_earned_cents": daily_returns,
+        "referral_commission_cents": referral,
+        "completed_withdrawal_debit_cents": completed_withdrawals,
+        "pending_withdrawal_cents": pending_withdrawals,
+        "net_earnings_cents": net_earnings,
+        "available_earnings_cents": spendable,
+    }
 
 
 def wallet_totals(user: User) -> dict[str, int]:

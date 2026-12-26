@@ -20,9 +20,9 @@ if TYPE_CHECKING:  # pragma: no cover
 REFERRAL_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
-def generate_referral_code(length: int = 8) -> str:
-    """Human-readable, non-ambiguous invite code (e.g. ``K7M4PZQX``)."""
-    return "".join(secrets.choice(REFERRAL_CODE_ALPHABET) for _ in range(length))
+def generate_referral_code() -> str:
+    """Return a ten-character, human-readable invite/member ID."""
+    return "".join(secrets.choice(REFERRAL_CODE_ALPHABET) for _ in range(10))
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):

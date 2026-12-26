@@ -66,7 +66,7 @@ def fund_wallet(user: User, cents: int) -> Transaction:
         user=user,
         amount_cents=cents,
         network="bsc",
-        transaction_id=uuid4().hex,
+        transaction_id=f"LOCAL-TEST-BSC-{uuid4().hex.upper()}",
         source_address="0x" + "11" * 20,
     )
     return demo_confirm_deposit(user=user, transaction_id=request.id)

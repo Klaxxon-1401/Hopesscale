@@ -48,7 +48,8 @@
       </div>
       <div class="field">
         {{ form.referral_code.label(class="field-label") }}
-        {{ form.referral_code(class="field-input", autocapitalize="characters") }}
+        {{ form.referral_code(class="field-input", autocapitalize="characters", minlength="10", maxlength="10", pattern="[A-HJ-KMNP-Z2-9]{10}") }}
+        <span class="field-hint">Exactly 10 characters. Changing this ID invalidates previously shared invite links.</span>
         {% for error in form.referral_code.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
       </div>
       <div class="field">
@@ -68,20 +69,20 @@
   <section class="panel admin-user-payouts" aria-labelledby="admin-user-payouts-title">
     <div class="panel-head">
       <div>
-        <span class="panel-eyebrow">Payout tracking</span>
-        <h2 id="admin-user-payouts-title">{{ user.full_name }}’s payouts</h2>
+        <span class="panel-eyebrow">Earnings and withdrawals</span>
+        <h2 id="admin-user-payouts-title">{{ user.full_name }}’s daily earnings</h2>
       </div>
-      <span class="chip">{{ tiers.get(user.tier_code).name }} · 10th and 25th</span>
+      <span class="chip">{{ tiers.get(user.tier_code).name }} · Daily returns</span>
     </div>
     <div class="stats-grid">
       <div class="stat-card"><span class="stat-label">Completed withdrawals</span><strong class="stat-value">{{ completed_withdrawals|length }}</strong></div>
       <div class="stat-card"><span class="stat-label">Awaiting payment</span><strong class="stat-value secondary">{{ pending_withdrawal_requests|length }}</strong></div>
-      <div class="stat-card"><span class="stat-label">Future payout runs</span><strong class="stat-value secondary">{{ upcoming_payout_runs }}</strong></div>
-      <div class="stat-card"><span class="stat-label">25-month estimate</span><strong class="stat-value">{{ forecast_total_cents|money }}</strong></div>
+      <div class="stat-card"><span class="stat-label">Future daily credit dates</span><strong class="stat-value secondary">{{ upcoming_payout_runs }}</strong></div>
+      <div class="stat-card"><span class="stat-label">Next 30-day estimate</span><strong class="stat-value">{{ forecast_total_cents|money }}</strong></div>
     </div>
     <p class="payout-forecast-note">
       Completed withdrawals have been marked paid. Pending withdrawal requests still need review and payment.
-      {{ tiers[user.tier_code].name }} pays a monthly return of 12.381% of the actual account principal for {{ tiers[user.tier_code].term_months }} months, split into two installments on the 10th and 25th. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus. Daily progress is a display-only breakdown of the same monthly return, not an extra credit.
+      {{ tiers[user.tier_code].name }} calculates a monthly return of 12.381% of actual account principal for {{ tiers[user.tier_code].term_months }} months. Each month's amount is divided by the actual calendar days and credited after each completed 24-hour period. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus immediately. Withdrawal requests are allowed only on the 10th and 25th (UTC).
       Affiliate commissions are credited when an affiliate's deposit is verified, at this user's tier rates:
       {% for level in referral.by_level %}L{{ level.level }} {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
     </p>
@@ -91,7 +92,7 @@
       {% if tier_accounts %}
       <div class="table-wrap payout-forecast-table-wrap">
         <table class="data-table payout-forecast-table">
-          <thead><tr><th>Account ID</th><th>Deposit</th><th>Tier</th><th>Amount</th><th>Monthly return</th><th>Next payout</th><th>Status</th></tr></thead>
+          <thead><tr><th>Account ID</th><th>Deposit</th><th>Tier</th><th>Amount</th><th>Monthly return</th><th>Next daily credit</th><th>Status</th></tr></thead>
           <tbody>{% for account in tier_accounts %}<tr>
             <td><code class="member-id-admin">{{ account.account_code }}</code></td>
             <td>{{ account.source_deposit.reference }}</td>
@@ -154,11 +155,11 @@
     </div>
 
     <div class="admin-payout-table-section">
-      <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Next 25 months</span><h3>Upcoming tier payouts</h3></div><span class="panel-count">{{ upcoming_payments|length }}</span></div>
+      <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Next 30 days</span><h3>Upcoming daily return credits</h3></div><span class="panel-count">{{ upcoming_payments|length }}</span></div>
       {% if upcoming_payments %}
       <div class="table-wrap payout-forecast-table-wrap">
         <table class="data-table payout-forecast-table">
-          <thead><tr><th>Payout date</th><th>Scheduled installment</th><th>Status</th></tr></thead>
+          <thead><tr><th>Daily credit date</th><th>Estimated daily return</th><th>Status</th></tr></thead>
           <tbody>
             {% for payment in upcoming_payments %}
             <tr>
@@ -170,10 +171,10 @@
           </tbody>
         </table>
       </div>
-      {% else %}<p class="admin-payout-empty">No future payout runs.</p>{% endif %}
+      {% else %}<p class="admin-payout-empty">No future daily credits.</p>{% endif %}
     </div>
     <p class="payout-forecast-disclaimer">
-      Scheduled installments are shown on the 10th and 25th. Daily progress is display-only and is included in the scheduled installment; pending withdrawals still require review.
+      Daily return credits are eligible only after each completed 24-hour period. The 10th and 25th (UTC) are withdrawal-request dates only. Pending withdrawals still require administrator review.
     </p>
   </section>
 </div>

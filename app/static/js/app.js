@@ -305,6 +305,28 @@
     });
   });
 
+  /* ------------------------------------------- native/social sharing */
+  $$("[data-native-share]").forEach(function (button) {
+    if (typeof navigator.share !== "function" || !window.isSecureContext) {
+      button.hidden = true;
+      return;
+    }
+    button.addEventListener("click", function () {
+      var shareData = {
+        title: button.getAttribute("data-share-title") || "Hopesscale registration link",
+        url: button.getAttribute("data-share-url") || window.location.href
+      };
+      var shareText = button.getAttribute("data-share-text");
+      if (shareText && shareText.trim()) {
+        shareData.text = shareText;
+      }
+      navigator.share(shareData).catch(function (error) {
+        if (error && error.name !== "AbortError") {
+          button.setAttribute("aria-label", "Sharing unavailable. Use a social link or copy the invitation.");
+        }
+      });
+    });
+  });
   var depositNetwork = $("#deposit_network");
   if (depositNetwork) {
     var depositForm = depositNetwork.form;

@@ -93,7 +93,7 @@ class Config:
     # Destructive simulation endpoints are available only while this is true.
     DEMO_MODE = _env_bool("DEMO_MODE", True)
     DEMO_MEMBER_PASSWORD = os.getenv("DEMO_MEMBER_PASSWORD", "HopesscaleDemo!2026")
-    WITHDRAWAL_MIN_CENTS = 2_500       # $25.00
+    WITHDRAWAL_MIN_CENTS = 1_500  # $15.00 — smallest supported withdrawal
 
     # Public receiving addresses supplied by the operator for each network.
     DEPOSIT_ADDRESSES = {

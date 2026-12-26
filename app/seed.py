@@ -268,7 +268,7 @@ def _create_demo_deposit(user: User, *, idempotency_key: str) -> Transaction:
         network="bsc",
         platform_address=None,
         source_address=_demo_eth_address(120),
-        transaction_id=f"TX-DEMO-{idempotency_key.split(':')[-1].upper()}",
+        transaction_id=f"LOCAL-TEST-BSC-DEMO-{idempotency_key.split(':')[-1].upper()}",
     )
     transaction.idempotency_key = idempotency_key
     transaction.details = {**transaction.details, "demo_sample": True}
@@ -671,11 +671,21 @@ def _backdate_return_postings() -> None:
         select(Transaction).where(Transaction.kind == "return")
     ).all()
     for transaction in returns:
-        scheduled = transaction.details.get("scheduled_on")
-        if not scheduled:
+        details = transaction.details or {}
+        eligible_at = details.get("eligible_at")
+        earning_date = details.get("earning_date")
+        scheduled = details.get("scheduled_on")
+        if eligible_at:
+            timestamp = datetime.fromisoformat(eligible_at.replace("Z", "+00:00"))
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            else:
+                timestamp = timestamp.astimezone(timezone.utc)
+        elif earning_date or scheduled:
+            scheduled_date = datetime.strptime(earning_date or scheduled, "%Y-%m-%d").date()
+            timestamp = datetime.combine(scheduled_date, time(10, 0), tzinfo=timezone.utc)
+        else:
             continue
-        scheduled_date = datetime.strptime(scheduled, "%Y-%m-%d").date()
-        timestamp = datetime.combine(scheduled_date, time(10, 0), tzinfo=timezone.utc)
         transaction.created_at = timestamp
         transaction.settled_at = timestamp
         if transaction.investment_id:

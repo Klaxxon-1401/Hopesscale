@@ -1,5 +1,6 @@
 {% extends "layouts/app.html" %}
 {% from "components/ui.html" import icon, empty_state %}
+{% from "components/invite_share.html" import invite_share_card %}
 {% from "components/ledger.html" import transaction_row, status_badge with context %}
 
 {% block title %}Affiliate network · Hopesscale{% endblock %}
@@ -12,36 +13,16 @@
     <p>Share your link to invite people. When one of their deposits is verified, commissions are credited up to five levels above them.</p>
   </div>
   <div class="page-actions">
-    <button class="button button-secondary" type="button" data-copy="{{ invite_link }}">{{ icon("copy", 16) }} Copy invite link</button>
     <a class="button button-primary" href="{{ url_for('wallet.index') }}#deposit">{{ icon("plus", 16) }} Make a deposit</a>
   </div>
 </div>
 
-<div class="referral-hero">
-  <div class="referral-hero-main">
-    <span class="eyebrow eyebrow-light"><span class="eyebrow-line"></span> Your invite key</span>
-    <div class="invite-code-row">
-      <strong class="invite-code-large">{{ current_user.referral_code }}</strong>
-      <button type="button" class="copy-button copy-button-light" data-copy="{{ current_user.referral_code }}" aria-label="Copy referral code">{{ icon("copy", 17) }}</button>
-    </div>
-    <p class="invite-link" title="{{ invite_link }}">{{ invite_link }}</p>
-    <div class="referral-hero-actions">
-      <button class="button button-dark button-small" type="button" data-copy="{{ invite_link }}">{{ icon("copy", 14) }} Copy link</button>
-      <a class="button button-secondary button-small" href="{{ url_for('public.referral_link', referral_id=current_user.referral_code) }}" target="_blank" rel="noopener">{{ icon("external", 14) }} Preview signup</a>
-    </div>
-  </div>
+{{ invite_share_card(invite_link, current_user.referral_code) }}
 
-  <div class="referral-hero-stats">
-    <div><span>Total referral credits</span><strong>{{ overview.total_earned_cents|money }}</strong></div>
-    <div><span>People invited</span><strong>{{ overview.downline_count }}</strong><small>{{ overview.direct_count }} direct · {{ overview.max_depth }} levels deep</small></div>
-    <div><span>Where credits go</span><strong>Your wallet</strong></div>
-  </div>
-
-  <div class="referral-hero-ladder" aria-hidden="true">
-    {% for level in overview.by_level %}
-      <span class="ladder-cell ladder-cell-{{ level.level }}"><i></i><b>L{{ level.level }}</b></span>
-    {% endfor %}
-  </div>
+<div class="referral-summary-strip" aria-label="Referral summary">
+  <div><span>Total referral credits</span><strong>{{ overview.total_earned_cents|money }}</strong></div>
+  <div><span>People invited</span><strong>{{ overview.downline_count }}</strong></div>
+  <div><span>Network depth</span><strong>{{ overview.max_depth }} / 5 levels</strong></div>
 </div>
 
 <div class="referral-layout">

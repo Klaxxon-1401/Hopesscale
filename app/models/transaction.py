@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +52,13 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="transaction_kind",
         ),
         UniqueConstraint("tenant_id", "idempotency_key", name="uq_transaction_tenant_idempotency"),
+        Index(
+            "uq_transactions_deposit_external_reference",
+            "external_reference",
+            unique=True,
+            sqlite_where=text("kind = 'deposit' AND external_reference IS NOT NULL"),
+            postgresql_where=text("kind = 'deposit' AND external_reference IS NOT NULL"),
+        ),
         Index("ix_transactions_tenant_user_created", "tenant_id", "user_id", "created_at"),
         Index("ix_transactions_tenant_kind_status", "tenant_id", "kind", "status"),
     )

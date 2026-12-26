@@ -28,6 +28,7 @@
             <th>Email</th>
             <th>Role</th>
             <th>Deposit accounts</th>
+            <th>Total verified deposits</th>
             <th>Status</th>
             <th>Available balance</th>
             <th>Awaiting Deposit Confirmation</th>
@@ -47,6 +48,7 @@
               <span class="role-badge role-{{ user.role }}">{{ user.role }}</span>
             </td>
             <td>{{ account_counts.get(user.id, 0) }}</td>
+            <td><strong class="amount positive">{{ verified_deposit_totals.get(user.id, 0)|money }}</strong></td>
             <td><span class="status-badge status-{{ user.status }}">{{ user.status }}</span></td>
             <td>
               {% if available_cents is not none %}

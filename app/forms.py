@@ -19,7 +19,7 @@ from wtforms import (
 from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, ValidationError
 
 from .constants import ACCOUNT_DEPOSIT_CENTS, ACCOUNT_DEPOSIT_ERROR, NETWORK_CHOICES, TIER_CHOICES
-from .services.payments import validate_wallet_address
+from .services.payments import validate_tx_hash, validate_wallet_address
 from .services.errors import ServiceError
 from .utils import is_valid_referral_code, normalize_referral_code, parse_money_to_cents
 
@@ -92,8 +92,9 @@ class SignupForm(FlaskForm):
     submit = SubmitField("Create account")
 
     def validate_referral_code(self, field) -> None:
-        if field.data and not is_valid_referral_code(normalize_referral_code(field.data)):
-            raise ValidationError("Enter a valid referral code.")
+        normalized = normalize_referral_code(field.data)
+        if normalized and not is_valid_referral_code(normalized):
+            raise ValidationError("Enter a valid 10-character member ID.")
 
 
 class LoginForm(FlaskForm):
@@ -158,7 +159,7 @@ class AdminUserForm(FlaskForm):
     referral_code = StringField(
         "Unique ID / referral ID",
         filters=[lambda value: normalize_referral_code(_strip(value))],
-        validators=[DataRequired(), Length(min=4, max=16)],
+        validators=[DataRequired(), Length(min=10, max=10, message="Use exactly 10 characters.")],
     )
     new_password = PasswordField(
         "Set a new password",
@@ -167,7 +168,7 @@ class AdminUserForm(FlaskForm):
 
     def validate_referral_code(self, field) -> None:
         if not is_valid_referral_code(field.data):
-            raise ValidationError("Use 4–16 letters or numbers.")
+            raise ValidationError("Use exactly 10 characters from the member-ID alphabet.")
 
 
 class DepositForm(FlaskForm):
@@ -192,7 +193,7 @@ class DepositForm(FlaskForm):
         "Transaction ID",
         filters=[_strip],
         validators=[DataRequired(message="Enter the deposit transaction ID."), Length(max=128)],
-        render_kw={"placeholder": "e.g. TX-1234567890"},
+        render_kw={"placeholder": "BSC: 0x + 64 hex characters · TRON: 64 hex characters"},
     )
     submit = SubmitField("Create deposit request")
 
@@ -211,10 +212,14 @@ class DepositForm(FlaskForm):
         except ServiceError as exc:
             raise ValidationError(exc.message) from exc
 
+    def validate_transaction_id(self, field) -> None:
+        try:
+            field.data = validate_tx_hash(field.data, self.network.data)
+        except ServiceError as exc:
+            raise ValidationError(exc.message) from exc
+
 
 class WithdrawalForm(FlaskForm):
-    account_id = StringField("Deposit account", validators=[DataRequired()])
-    include_affiliate = BooleanField("Include available affiliate commissions")
     amount = StringField(
         "Amount",
         filters=[_strip],

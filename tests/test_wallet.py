@@ -11,7 +11,6 @@ from app.extensions import db
 from app.models import Investment, Transaction
 from app.services.errors import ServiceError
 from app.services.wallet import (
-    credit_due_deposit_growth,
     demo_approve_withdrawal,
     demo_confirm_deposit,
     demo_reject_withdrawal,
@@ -19,7 +18,11 @@ from app.services.wallet import (
     request_withdrawal,
     wallet_totals,
 )
-from app.services.investments import investment_schedule, payout_accrual_for_investment
+from app.services.investments import (
+    credit_due_returns,
+    daily_return_amount_cents,
+    payout_accrual_for_investment,
+)
 from app.services.ledger import credit
 
 from .conftest import fund_wallet, login, make_user
@@ -76,34 +79,35 @@ def test_deposit_amount_limits_and_duplicate_hash(app):
 
 @pytest.fixture
 def eligible_account(monkeypatch):
+    """Build an earnings-only wallet with bonus, daily return and referral credits."""
     user = make_user(email="withdraw@example.com")
-    deposit = fund_wallet(user, 100_000)
     day = date(2027, 1, 10)
-    account = db.session.get(Investment, deposit.investment_id)
-    credit(
-        wallet=user.wallet,
-        amount_cents=account.monthly_return_cents // 2,
-        kind="return",
-        description="Test scheduled installment",
-        investment_id=account.id,
-        details={"scheduled_on": day.isoformat(), "installment_number": 1},
-        idempotency_key="test-eligible-account-scheduled-payout",
-    )
-    db.session.commit()
     monkeypatch.setattr("app.services.wallet.utc_today", lambda: day)
-    credit_due_deposit_growth(user=user, as_of=day)
-    return user, str(deposit.investment_id)
+    credit(wallet=user.wallet, amount_cents=5_000, kind="return",
+           description="Test spot bonus", details={"credit_type": "deposit_bonus"})
+    credit(wallet=user.wallet, amount_cents=4_000, kind="return",
+           description="Test daily return", details={"credit_type": "daily_deposit_growth"})
+    credit(wallet=user.wallet, amount_cents=4_000, kind="referral",
+           description="Test referral commission", details={"level": 1})
+    db.session.commit()
+    return user
 
 
-def test_withdrawal_reserves_and_rejection_refunds(app, eligible_account):
-    user, account_id = eligible_account
+def test_withdrawal_reserves_total_earnings_and_rejection_refunds(app, eligible_account):
+    user = eligible_account
     before = wallet_totals(user)["available_cents"]
-    args = dict(user=user, account_id=account_id, amount_cents=3000,
-                network="bsc", destination_address="0x" + "cd" * 20)
-    request = request_withdrawal(**args)
+    assert before == 13_000
+    request = request_withdrawal(
+        user=user, amount_cents=10_000,
+        network="bsc", destination_address="0x" + "cd" * 20,
+    )
     assert request.status == "pending"
-    assert wallet_totals(user)["available_cents"] == before - 3030
-    assert wallet_totals(user)["pending_cents"] == 3030
+    assert request.investment_id is None
+    assert request.details["requested_net_cents"] == 10_000
+    assert request.details["earnings_debit_cents"] == 10_100
+    assert request.details["service_fee_cents"] == 100
+    assert wallet_totals(user)["available_cents"] == before - 10_100
+    assert wallet_totals(user)["pending_cents"] == 10_100
 
     demo_reject_withdrawal(user=user, transaction_id=request.id)
     assert wallet_totals(user)["available_cents"] == before
@@ -113,23 +117,82 @@ def test_withdrawal_reserves_and_rejection_refunds(app, eligible_account):
         Transaction.user_id == user.id, Transaction.kind == "withdrawal_refund"
     )) == 1
 
-    again = request_withdrawal(**args)
+    again = request_withdrawal(
+        user=user, amount_cents=10_000,
+        network="bsc", destination_address="0x" + "cd" * 20,
+    )
     demo_approve_withdrawal(user=user, transaction_id=again.id)
-    assert wallet_totals(user)["available_cents"] == before - 3030
+    assert wallet_totals(user)["available_cents"] == before - 10_100
     assert wallet_totals(user)["pending_cents"] == 0
     assert again.status == "completed"
 
 
-def test_withdrawal_cannot_exceed_available_balance(app, eligible_account):
-    user, account_id = eligible_account
+def test_withdrawal_cannot_spend_invested_principal(app, monkeypatch):
+    from datetime import datetime, timezone
+
+    approval_at = datetime(2027, 1, 10, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr("app.services.wallet.utcnow", lambda: approval_at)
+    monkeypatch.setattr("app.services.wallet.utc_today", lambda: date(2027, 1, 10))
+    user = make_user(email="withdraw-only-earnings@example.com")
+    deposit = fund_wallet(user, 100_000)
+    account = db.session.get(Investment, deposit.investment_id)
+
+    # Approval immediately credits the $50 spot bonus and allocates the $1,000
+    # principal to the account. No daily return is due before 24 hours.
+    assert wallet_totals(user)["available_cents"] == 5_000
+    assert account.principal_cents == 100_000
+    assert account.daily_credits_credited == 0
+
+    withdrawal = request_withdrawal(
+        user=user,
+        amount_cents=4_950,
+        network="bsc",
+        destination_address="0x" + "cd" * 20,
+    )
+    assert withdrawal.amount_cents == 5_000  # $49.50 net + $0.50 fee.
+    assert withdrawal.investment_id is None
+    assert wallet_totals(user)["available_cents"] == 0
+    assert wallet_totals(user)["pending_cents"] == 5_000
+    assert db.session.get(Investment, account.id).principal_cents == 100_000
+
+
+def test_withdrawal_can_use_all_available_earnings_not_half_month_limit(app, eligible_account):
+    user = eligible_account
     before = wallet_totals(user)["available_cents"]
-    with pytest.raises(ServiceError, match="cannot exceed one scheduled"):
+    # With $130 available, the max net request is $128.71 after the 1% fee.
+    request = request_withdrawal(
+        user=user, amount_cents=12_871,
+        network="bsc", destination_address="0x" + "cd" * 20,
+    )
+    assert request.amount_cents == 13_000
+    assert request.details["requested_net_cents"] == 12_871
+    assert request.details["service_fee_cents"] == 129
+    assert wallet_totals(user)["available_cents"] == 0
+    assert wallet_totals(user)["pending_cents"] == 13_000
+
+    with pytest.raises(ServiceError, match="exceeds available earnings"):
         request_withdrawal(
-            user=user, account_id=account_id, amount_cents=before,
+            user=user, amount_cents=1,
             network="bsc", destination_address="0x" + "cd" * 20,
         )
-    assert wallet_totals(user)["available_cents"] == before
-    assert wallet_totals(user)["pending_cents"] == 0
+
+
+def test_withdrawals_are_only_available_on_the_10th_and_25th(app, eligible_account, monkeypatch):
+    user = eligible_account
+    for blocked_day in (date(2027, 1, 9), date(2027, 1, 11), date(2027, 1, 24), date(2027, 1, 26)):
+        monkeypatch.setattr("app.services.wallet.utc_today", lambda value=blocked_day: value)
+        with pytest.raises(ServiceError, match="10th and 25th"):
+            request_withdrawal(
+                user=user, amount_cents=1_000,
+                network="bsc", destination_address="0x" + "cd" * 20,
+            )
+    for open_day in (date(2027, 1, 10), date(2027, 1, 25)):
+        monkeypatch.setattr("app.services.wallet.utc_today", lambda value=open_day: value)
+        request = request_withdrawal(
+            user=user, amount_cents=1_000,
+            network="bsc", destination_address="0x" + "cd" * 20,
+        )
+        demo_reject_withdrawal(user=user, transaction_id=request.id)
 
 
 def test_cross_tenant_actions_are_denied(app, client):
@@ -137,7 +200,7 @@ def test_cross_tenant_actions_are_denied(app, client):
     outsider = make_user(email="owner-b@example.com")
     confirmed = fund_wallet(owner, 100_000)
     pending = request_deposit(
-        user=owner, amount_cents=100_000, network="bsc", transaction_id="pending123",
+        user=owner, amount_cents=100_000, network="bsc", transaction_id="0x" + "ab" * 32,
         source_address="0x" + "ab" * 20,
     )
 
@@ -187,7 +250,7 @@ def test_deposit_uses_only_the_configured_receiving_address(app, client):
 
     form = {"amount": "1000.00", "network": "tron", "source_address": tron_address}
     assert client.post("/wallet/deposit", data=form).status_code == 400
-    form["transaction_id"] = "tron-transfer123"
+    form["transaction_id"] = "ab" * 32
     assert client.post("/wallet/deposit", data=form).status_code == 302
     deposit = db.session.scalar(select(Transaction).where(Transaction.user_id == user.id))
     assert deposit.details["platform_address"] == tron_address
@@ -201,37 +264,35 @@ def test_deposit_uses_only_the_configured_receiving_address(app, client):
     assert db.session.scalar(select(func.count(Transaction.id))) == 1
 
 
-def test_daily_breakdown_is_display_only_and_not_double_credited(app, client, monkeypatch):
+def test_daily_return_is_credited_after_24_hours_and_dashboard_shows_posted_amount(app, client, monkeypatch):
+    from datetime import datetime, timezone
+
+    approval_at = datetime(2027, 1, 5, 9, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr("app.services.wallet.utcnow", lambda: approval_at)
     user = make_user(email="daily-wallet-growth@example.com")
-    start_day = date(2027, 1, 5)
-    monkeypatch.setattr("app.services.investments.utc_today", lambda: start_day)
-    first_deposit = fund_wallet(user, 100_000)
-    second_deposit = fund_wallet(user, 100_000)
-    first_account = db.session.get(Investment, first_deposit.investment_id)
-    second_account = db.session.get(Investment, second_deposit.investment_id)
+    deposit = fund_wallet(user, 100_000)
+    account = db.session.get(Investment, deposit.investment_id)
 
-    first_item = investment_schedule(first_account, include_paid=True)[0]
-    as_of = first_account.start_on + timedelta(days=1)
-    expected_daily = (first_account.monthly_return_cents + 15) // 30
-    progress = payout_accrual_for_investment(first_account, as_of=as_of)
-    assert progress["target_cents"] == first_item.amount_cents
-    assert progress["daily_rate_cents"] == expected_daily
-    assert progress["accrued_cents"] > 0
+    before_due = approval_at + timedelta(hours=23, minutes=59, seconds=59)
+    progress = payout_accrual_for_investment(account, as_of=before_due)
+    assert progress["accrued_cents"] == 0
+    assert credit_due_returns(user_id=user.id, as_of=before_due).credited_count == 0
+    assert wallet_totals(user)["available_cents"] == 5_000  # 5% bonus only
 
-    result = credit_due_deposit_growth(user=user, as_of=as_of)
-    assert result == {"credited_days": 0, "credited_cents": 0}
-    return_rows = db.session.scalars(select(Transaction).where(
-        Transaction.user_id == user.id,
-        Transaction.kind == "return",
-    )).all()
-    assert not any((row.details or {}).get("credit_type") == "daily_deposit_growth" for row in return_rows)
+    due_at = approval_at + timedelta(hours=24)
+    monkeypatch.setattr("app.services.investments.utcnow", lambda: due_at)
+    result = credit_due_returns(user_id=user.id, as_of=due_at)
+    expected_daily = daily_return_amount_cents(12_381, date(2027, 1, 5))
+    assert expected_daily == 400  # January's first 12 earning days receive the remainder cents.
+    assert result.credited_count == 1
+    assert result.credited_cents == expected_daily
+    assert wallet_totals(user)["available_cents"] == 5_000 + expected_daily
+    assert credit_due_returns(user_id=user.id, as_of=due_at).credited_count == 0
 
-    monkeypatch.setattr("app.services.investments.utc_today", lambda: as_of)
+    monkeypatch.setattr("app.services.investments.utcnow", lambda: due_at)
     login(client, user.email)
     dashboard = client.get("/dashboard")
     assert dashboard.status_code == 200
-    assert b"Daily Return Accrued" in dashboard.data
-    assert b"$8.26 estimated per day" in dashboard.data
-    assert b"Five-level commission summary" in dashboard.data
-    assert b"Daily accrual is a display-only breakdown" in dashboard.data
-    assert b"Total Earnings" in dashboard.data
+    assert b"Daily return credited today" in dashboard.data
+    assert b"Daily returns are credited after each completed 24-hour period" in dashboard.data
+    assert b"$4.00" in dashboard.data

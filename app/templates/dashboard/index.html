@@ -8,7 +8,7 @@
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Account overview</span>
     <h1>{{ "Welcome" if first_dashboard_visit else "Welcome back" }}, <em>{{ current_user.first_name }}.</em></h1>
-    <p>Track your deposit, scheduled return progress and five-level referral commissions.</p>
+    <p>Track your deposit, daily return credits and five-level referral commissions.</p>
   </div>
   <div class="page-actions">
     <a class="button button-primary" href="{{ url_for('wallet.index') }}#deposit">{{ icon("plus", 16) }} New account</a>
@@ -39,14 +39,23 @@
 
   <article class="kpi-card kpi-card-accent">
     <div class="kpi-head">
-      <span>Daily Return Accrued</span>
+      <span>Daily return credited today</span>
       <span class="kpi-icon">{{ icon("trend", 18) }}</span>
     </div>
-    <strong class="kpi-value">{{ daily_accrual_cents|money }}</strong>
-    <div class="kpi-foot">
-      <span>{{ daily_rate_cents|money }} estimated per day</span>
-      <span class="kpi-caption">Of {{ daily_accrual_target_cents|money }} next installment</span>
-    </div>
+    <strong class="kpi-value">{{ daily_return_credited_today_cents|money }}</strong>
+    <div class="kpi-foot dashboard-daily-foot">
+  <div class="dashboard-daily-row">
+    <span>Daily earnings credited today</span>
+    <strong>{{ daily_return_credited_today_cents|money }}</strong>
+  </div>
+  <div class="dashboard-daily-row dashboard-daily-total">
+    <span>Total daily earnings posted</span>
+    <strong>{{ daily_return_earned_cents|money }}</strong>
+  </div>
+  <span class="kpi-caption">
+    Daily credits posted after each completed 24-hour period.
+  </span>
+</div>
   </article>
 
   <article class="kpi-card">
@@ -81,25 +90,23 @@
   <div class="panel-head">
     <div>
       <span class="panel-eyebrow">Account calculation</span>
-      <h2 id="account-value-breakdown-title">Your value breakdown</h2>
+      <h2 id="account-value-breakdown-title">Principal and earnings breakdown</h2>
     </div>
     <span class="chip">Illustrative USD</span>
   </div>
   <div class="dashboard-breakdown-rows">
-    <span>Initial deposit principal</span><b>{{ deposit_amount_cents|money }}</b>
+    <span>Total verified deposits (principal)</span><b>{{ deposit_amount_cents|money }}</b>
     <span>5% spot bonus earned</span><b>{{ spot_bonus_cents|money }}</b>
-    <span>Scheduled return credits paid</span><b>{{ scheduled_return_earned_cents|money }}</b>
-    <span>Current daily accrual (not yet paid)</span><b>{{ daily_accrual_cents|money }}</b>
+    <span>Daily return credits paid</span><b>{{ daily_return_earned_cents|money }}</b>
     <span>Five-level referral commissions earned</span><b>{{ referral_commission_cents|money }}</b>
     <span>Completed withdrawals paid</span><b>−{{ withdrawal_credit_cents|money }}</b>
     <span>Withdrawal service fees</span><b>−{{ completed_withdrawal_fee_cents|money }}</b>
-    <span class="dashboard-breakdown-total">Total account value to date</span><b class="dashboard-breakdown-total">{{ dashboard_total_cents|money }}</b>
+    <span class="dashboard-breakdown-total">Net earnings after completed withdrawals.</span><b class="dashboard-breakdown-total">{{ dashboard_total_cents|money }}</b>
   </div>
   <p class="panel-note">
-        Daily accrual is a display-only breakdown of the 12.381% monthly return
-        calculated on your actual account principal. It is not an extra credit.
-        The total includes accrued amounts and is not the same as an available
-        withdrawal balance.
+        Each account's 12.381% monthly return is divided by the actual number
+        of calendar days in each month and credited after each completed 24-hour
+        period. The first daily credit is not posted at deposit approval.
   </p>
 </section>
 
@@ -118,16 +125,17 @@
     <span class="dashboard-breakdown-total">Total referral commissions</span><b class="dashboard-breakdown-total">{{ referral_commission_cents|money }}</b>
   </div>
   <p class="panel-note">
-    Only commissions actually credited to your account from your downline are included.
-    Referral commissions are calculated using the actual qualifying deposit amount
-    and the applicable percentage at each of the five levels.
+    Investment principal is shown separately and is not included in net earnings.
+    Net earnings include only credited spot bonuses, daily returns and referral
+    commissions, less completed withdrawals and their service fees. Pending
+    withdrawals are not treated as completed withdrawals.
   </p>
 </section>
 
 <section class="dashboard-distribution" aria-label="Illustrative distribution schedule from your accounts">
   <div class="distribution-card">
     <header class="distribution-card-head">
-      <span class="eyebrow eyebrow-light"><span></span> Payment schedule</span>
+      <span class="eyebrow eyebrow-light"><span></span> Daily return schedule</span>
       <span class="distribution-network">USD</span>
     </header>
 
@@ -145,20 +153,20 @@
     <p class="distribution-equation">
       <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
       <i>·</i>
-      <strong>12.381% monthly return · two scheduled installments</strong>
+      <strong>12.381% monthly return · credited daily after 24 hours</strong>
     </p>
 
-    <div class="distribution-schedule" aria-label="Next scheduled distribution cycles">
+    <div class="distribution-schedule" aria-label="Next daily return credits">
       {% for item in summary.next_installments[:2] %}
       <div class="distribution-installment">
         <span class="installment-day">{{ item.due_on|date("%d") }}</span>
-        <span class="installment-date">Due {{ item.due_on|date("%b %d") }}</span>
+        <span class="installment-date">Daily credit · {{ item.due_on|date("%b %d") }}</span>
         <strong>{{ item.amount_cents|money }}</strong>
       </div>
       {% else %}
       <div class="distribution-installment distribution-installment-empty">
         <span class="installment-day">—</span>
-        <span class="installment-date">No cycle scheduled</span>
+        <span class="installment-date">No daily credit pending</span>
         <strong>Verify a deposit to open your first account.</strong>
       </div>
       {% endfor %}
@@ -174,12 +182,12 @@
 <section class="panel chart-panel">
   <div class="panel-head">
     <div>
-      <span class="panel-eyebrow">Scheduled return forecast</span>
+      <span class="panel-eyebrow">Daily return forecast</span>
       <h2>Next 12 months</h2>
     </div>
     <div class="chart-head-right">
       <span class="chart-total">{{ summary.monthly_income_cents|money }}<small>/ month</small></span>
-      <span class="chip">{{ icon("clock", 13) }} Scheduled</span>
+      <span class="chip">{{ icon("clock", 13) }} Daily credits</span>
     </div>
   </div>
 
@@ -191,7 +199,7 @@
     </div>
     <div class="chart-canvas">
       <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-labelledby="chartTitle chartDesc">
-        <title id="chartTitle">Illustrative monthly scheduled returns across the next twelve months</title>
+        <title id="chartTitle">Illustrative daily return credits aggregated by month across the next twelve months</title>
         <desc id="chartDesc">A projection based on currently active accounts. Total projected monthly return is {{ summary.monthly_income_cents|money }}.</desc>
         <defs>
           <linearGradient id="dashboardFill" x1="0" y1="0" x2="0" y2="1">
@@ -219,7 +227,7 @@
     </div>
   </div>
   <div class="chart-footer">
-    <span>{{ icon("info", 14) }} The daily breakdown is included in the scheduled installments, not added on top.</span>
+    <span>{{ icon("info", 14) }} Daily returns are credited after each completed 24-hour period; no half-month lump sum is paid.</span>
     <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
   </div>
 </section>

@@ -8198,3 +8198,127 @@ a.pagination-link:hover {
   .admin-shell .finance-stats-grid { grid-template-columns: 1fr; }
   .finance-note { padding: var(--space-md); }
 }
+
+/* Compact member invitation controls on the Affiliate Network page */
+/* Compact member invitation and sharing tools — Affiliate Network only */
+.invite-share-panel-compact { margin: 0 0 var(--space-md); padding: clamp(13px, 2vw, 18px); }
+.invite-share-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+.invite-share-heading h2 { margin: 3px 0 0; color: var(--bone); font-size: clamp(1rem, 1.6vw, 1.2rem); }
+.invite-share-help { max-width: 430px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.invite-share-fields { display: grid; grid-template-columns: minmax(150px, .65fr) minmax(0, 1.6fr); gap: 10px; }
+.invite-share-field { display: grid; min-width: 0; align-content: start; gap: 5px; }
+.invite-share-label { color: var(--muted); font-size: var(--text-xs); }
+.invite-share-value-row { display: flex; min-width: 0; min-height: 38px; align-items: center; gap: 8px; padding: 4px 7px 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.invite-share-id { overflow: hidden; color: var(--gold); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .95rem; letter-spacing: .12em; text-overflow: ellipsis; white-space: nowrap; }
+.invite-share-link { overflow: hidden; flex: 1; min-width: 0; color: var(--bone-dim); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.invite-share-copy { flex: 0 0 30px; width: 30px; height: 30px; }
+.invite-share-copy-link { flex: 0 0 auto; min-height: 29px; padding: 5px 8px; font-size: 11px; }
+.invite-share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
+.invite-share-action { display: inline-flex; min-height: 29px; align-items: center; justify-content: center; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--bone-dim); font-size: 11px; font-weight: 650; text-decoration: none; transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease; }
+.invite-share-action:hover { border-color: var(--gold); color: var(--gold); }
+.invite-share-action.invite-share-whatsapp, .invite-share-action.invite-share-whatsapp-link { border-color: rgba(37, 211, 102, .35); }
+.invite-share-native { min-height: 29px; padding: 5px 9px; font-size: 11px; }
+.invite-share-panel-compact [data-native-share][hidden] { display: none; }
+.invite-share-note { margin: 7px 0 0; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
+.referral-summary-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 var(--space-lg); }
+.referral-summary-strip > div { display: flex; min-width: 0; min-height: 46px; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.referral-summary-strip span { color: var(--faint); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.referral-summary-strip strong { color: var(--bone); font-size: var(--text-sm); white-space: nowrap; }
+@media (max-width: 720px) {
+  .invite-share-heading { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .invite-share-fields { grid-template-columns: minmax(0, 1fr); }
+  .referral-summary-strip { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Deposit review controls: keep the approval workflow compact and readable. */
+.admin-shell .deposit-review-actions {
+  display: grid;
+  min-width: 280px;
+  gap: var(--space-sm);
+  align-items: stretch;
+}
+.admin-shell .deposit-review-actions form:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-sm);
+}
+.admin-shell .deposit-review-actions label:not(.deposit-review-check) {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.admin-shell .deposit-review-actions .external-tx-input {
+  width: 100%;
+  min-width: 0;
+}
+.admin-shell .deposit-review-actions .deposit-review-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--bone-dim);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+.admin-shell .deposit-review-actions .deposit-review-check input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--gold);
+}
+.admin-shell .deposit-review-actions form:last-child {
+  justify-content: flex-start;
+}
+.admin-shell .deposit-review-actions button {
+  justify-content: center;
+}
+@media (max-width: 760px) {
+  .admin-shell .deposit-review-actions { min-width: 240px; }
+}
+
+/* Dashboard daily-return card alignment */
+.dashboard-daily-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    width: 100%;
+    margin-top: 14px;
+}
+
+.dashboard-daily-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.dashboard-daily-row span {
+    min-width: 0;
+}
+
+.dashboard-daily-row strong {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.dashboard-daily-total {
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,.10);
+}
+
+.dashboard-daily-foot .kpi-caption {
+    display: block;
+    white-space: normal;
+    line-height: 1.5;
+    margin-top: 2px;
+}
+
+@media (max-width: 600px) {
+    .dashboard-daily-row {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+}

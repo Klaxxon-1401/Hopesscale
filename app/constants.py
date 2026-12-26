@@ -35,7 +35,7 @@ PLANS: dict[str, Plan] = {
         min_cents=10_000,
         term_months=6,
         monthly_rate_bps=75,
-        description="A shorter cycle for learning the mechanics of scheduled payouts.",
+        description="Legacy illustrative plan retained for compatibility with older local records.",
         accent="gold",
     ),
     "meridian": Plan(
@@ -67,7 +67,7 @@ PLAN_CHOICES = [(plan.code, plan.name) for plan in PLANS.values()]
 WITHDRAWAL_FEE_BPS = 100
 ACCOUNT_DEPOSIT_CENTS = 50_000
 ACCOUNT_DEPOSIT_ERROR = "Each new account requires a minimum deposit of $500."
-PAYOUT_RUN_DAYS = (10, 25)
+# The 10th and 25th are withdrawal-request windows only. Returns are credited daily.
 WITHDRAWAL_REQUEST_DAYS = (10, 25)
 
 
@@ -97,7 +97,9 @@ class AccountTier:
     term_months: int
     referral_rates_bps: tuple[int, ...]
     description: str
-    payout_days: tuple[int, int] = PAYOUT_RUN_DAYS
+    # Kept as a compatibility property for older configuration readers. These
+    # dates are withdrawal windows, not return-payment dates.
+    payout_days: tuple[int, int] = WITHDRAWAL_REQUEST_DAYS
 
 
 TIERS: dict[str, AccountTier] = {
@@ -111,10 +113,11 @@ TIERS: dict[str, AccountTier] = {
         referral_rates_bps=REFERRAL_RATES_BPS,
         description=(
             "Minimum deposit of $500. A 5% one-time deposit bonus "
-            "applies to the verified deposit. Monthly returns are "
-            "calculated at 12.381% of the actual account principal "
-            "and distributed in two scheduled installments on the "
-            "10th and 25th for 15 months."),
+            "applies to the verified deposit. The monthly return is "
+            "calculated at 12.381% of actual principal, divided by the "
+            "calendar month's actual number of days, and credited daily "
+            "after each completed 24-hour period for 15 months. "
+            "Withdrawal requests are available only on the 10th and 25th (UTC)."),
         ),
 }
 TIER_CHOICES = [(tier.code, tier.name) for tier in TIERS.values()]

@@ -1,7 +1,7 @@
 # Hopesscale
 
 A full-stack **educational fintech prototype**: a dark, editorial investment
-workspace with wallet funding, simulated monthly returns, and a five-level
+workspace with wallet funding, monthly return amounts credited daily, and a five-level
 referral commission engine. The application is intentionally complete enough to
 demonstrate real product mechanics while refusing to pretend that it handles
 real money.
@@ -21,19 +21,25 @@ real money.
   and refund states.
 - One account plan with a minimum deposit of $500, a 5% one-time
   deposit bonus, and a 12.381% monthly return calculated on the
-  actual deposited principal. Returns are distributed in two
-  scheduled installments on the 10th and 25th for 15 months.
-  Five-level referral commissions are paid when deposits are verified.
+  actual verified principal. Each monthly amount is divided by the actual
+  number of calendar days (28/29/30/31) and credited daily after each
+  completed 24-hour period from deposit approval for 15 months. There is
+  no half-month lump-sum return. Five-level referral commissions are paid
+  when deposits are verified.
 - Every user has a short member/referral ID and can own any number of accounts.
   Each verified deposit opens one account with its own unique short account ID,
   tier snapshot,
-  amount and payout schedule. Affiliate credits from that deposit go to the
-  referrer's wallet.
-- Monthly returns are displayed as daily progress toward the two
-  scheduled installments. Daily progress is not a separate ledger
-  credit. Withdrawals include a 1% service fee and are subject to
-  the scheduled payout and eligibility rules.
-- A scheduler entry point that settles due installments idempotently.
+  amount and daily return schedule. Affiliate credits from that deposit go to
+  the referrer's wallet.
+- Daily returns are separate ledger credits, posted only after each completed
+  24-hour period. Withdrawal requests are accepted only on the 10th and 25th;
+  members may request available wallet earnings (bonus, daily returns and
+  referral commissions), less the 1% fee. Invested deposit principal is not
+  withdrawable. Pending withdrawals reserve the requested net amount plus fee.
+- A scheduler entry point that catches up due daily credits idempotently. A
+  systemd service/timer example runs it every five minutes so an eligible daily
+  credit is posted shortly after its exact 24-hour due time even when a member
+  is not browsing the site.
 - Immutable transaction ledger, referral commission audit table, and activity
   filters with pagination.
 - Security baseline: scrypt password hashing, signed HTTP-only sessions, CSRF,
@@ -80,10 +86,18 @@ overridden before seeding.
 Each verified deposit of at least $500 opens one account. A 5% one-time
 deposit bonus is credited to the member's wallet.
 
-The monthly return is calculated at 12.381% of the actual deposited
-principal and distributed in two scheduled installments on the 10th
-and 25th for 15 months. Daily progress is a display-only breakdown
-of the scheduled return, not an additional ledger credit.
+The monthly return reference is calculated at 12.381% of the actual verified
+principal. Each calendar month's amount is divided by that calendar month's
+actual number of days (28/29/30/31). A daily credit is posted only after each
+completed 24-hour period from the deposit approval timestamp. The 5% spot
+bonus is credited immediately on approval; no half-month amount is paid as a
+lump sum. The 15-month account term is measured from the approval timestamp.
+
+Withdrawals are a separate process: members may submit a request only on the
+10th or 25th (UTC). They may request any amount up to their spendable wallet
+earnings (bonus, daily returns, referral commissions and other credited
+earnings), less the 1% fee. The invested deposit principal is excluded. The
+existing minimum withdrawal amount remains $25 unless changed in configuration.
 
 Verified deposits also trigger five-level referral commissions:
 
@@ -172,7 +186,7 @@ flask --app run.py seed-demo
 # Create or repair demo sign-ins on an already-seeded database
 flask --app run.py ensure-demo
 
-# Catch up all monthly returns due today
+# Post all daily returns whose exact 24-hour due time has passed
 flask --app run.py credit-returns
 
 # Replay a specific date, e.g. for a scheduler backfill
@@ -290,14 +304,24 @@ A legacy $2,500 Meridian position credits **$31.25** per month for 12 months,
 then matures. Rates are illustrative; the annualised figure is a simple display
 multiple, not a compounding promise.
 
-### Monthly settlement
+### Daily return settlement
 
-Each position stores `months_credited`, `next_credit_on`, and `matures_on`.
-`credit_due_returns()` selects active positions that are due, credits one month
-at a time, advances the cursor, and marks the position matured after the final
-instalment. Every credit has an idempotency key
-`return:<investment_id>:<month_number>`, so a retried job cannot double-pay.
-Late jobs catch up across missed months.
+Each deposit-funded account stores a daily-credit cursor, `next_credit_on`,
+and `matures_on`. The first daily return becomes eligible at exactly 24 hours
+after the verified deposit approval timestamp. For each earning date, the
+monthly return cents are divided by the number of days in that calendar month;
+remainder cents are assigned to the earliest days so a complete calendar month
+adds up exactly to the configured monthly return. Each daily ledger credit uses
+an idempotency key `daily-return:<investment_id>:<earning_date>`, so retries
+cannot double-credit a day. Late scheduler runs catch up each missed daily
+period individually.
+
+The application also attempts a catch-up when a signed-in user makes a
+request. For unattended daily wallet credits, configure the `credit-returns`
+CLI command to run periodically (for example every 15 minutes); it posts only
+periods whose full 24-hour due time has passed. The default command uses the
+current UTC timestamp. The optional `--as-of YYYY-MM-DD` flag is for date-based
+backfills and treats that date as a full-day cutoff.
 
 In production, call the CLI from a scheduler:
 
@@ -340,9 +364,12 @@ edges upward with cycle protection and a hard five-level cap. Each payout has a 
 
 - **Deposit:** creates a pending transaction. The balance changes only when a
   reviewer confirms the external transfer. Duplicate transaction hashes supplied to the service are rejected per tenant.
-- **Withdrawal:** checks available cash, reserves it immediately, and creates a
-  pending transaction. Approval settles it; rejection writes a separate
-  `withdrawal_refund` credit so the statement remains auditable.
+- **Withdrawal:** accepts requests only on the 10th and 25th (UTC), validates
+  that the net request plus the 1% fee fits the available earnings wallet,
+  reserves that gross amount immediately, and creates a pending transaction.
+  Approval marks it sent; rejection writes a separate `withdrawal_refund`
+  credit so the statement remains auditable. The principal already allocated
+  to an investment is not in available wallet cash and cannot be withdrawn.
 - Local seed and test helpers are available with `DEMO_MODE=true`. The browser exposes the admin review flow.
 
 ## Security notes
@@ -429,10 +456,24 @@ Recommended production flow:
 The current demo confirmation routes simulate steps 2–4. They are not webhook
 handlers and must not be exposed in production.
 
+### Daily return settlement scheduler
+
+Authenticated requests also catch up due credits for the signed-in member. For
+unattended settlement, install the example systemd service and timer from
+`deploy/systemd/` on the VPS. They use the deployment's actual app paths and
+`/etc/hopesscale.env`, and invoke the idempotent `credit-returns` command every
+five minutes. A run never credits early: each credit still requires the exact
+24-hour eligibility time. If the timer is late or the host was offline, the
+next run catches up any due daily credits without duplicates.
+
+The unit files are templates only. They are not installed or enabled by this
+code update. Review them and install them as a separate production deployment
+step after local tests and a production backup.
+
 ## Tests
 
 ```bash
-pytest -q
+pytest -q .\tests
 ```
 
 The suite uses an in-memory SQLite database, CSRF disabled, and rate limiting
@@ -462,3 +503,9 @@ data model, state machines, and integration boundaries.
 
 
 testin 123
+
+### Member IDs and invitation links
+
+New accounts receive a unique 10-character alphanumeric member/referral ID using an unambiguous 31-symbol uppercase-letter and number alphabet (about 49.5 bits of random-code space). The database enforces uniqueness. Members can copy their ID or invitation URL from the dashboard and share the URL using WhatsApp, Telegram, Facebook, X, LinkedIn, or the browser's native share sheet where supported. Direct share links do not require paid social-media API subscriptions.
+
+For an existing database containing older IDs, run `flask --app run.py migrate-member-ids --confirm MIGRATE` once after deploying this code. This changes only IDs that do not already match the 10-character format. Previously shared URLs for changed IDs will stop working; historical referral records retain the original code snapshot.

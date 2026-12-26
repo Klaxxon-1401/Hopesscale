@@ -1,25 +1,47 @@
-"""Read-only 25-month forecast of scheduled tier installments."""
+"""Read-only forecast of daily return credits over a short rolling window."""
 
 from __future__ import annotations
 
-from datetime import date
+from collections import defaultdict
+from datetime import date, timedelta
+from typing import Iterable
 
 from sqlalchemy import select
 
-from ..constants import PAYOUT_RUN_DAYS
 from ..extensions import db
 from ..models import Investment, User
-from ..utils import add_months, utc_today
+from ..utils import utc_today
 from .investments import investment_schedule
 
 
-def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
-    """Forecast the scheduled installments only, without double-counting daily progress.
+def build_daily_return_forecast(
+    investments: Iterable[Investment],
+    *,
+    days: int = 30,
+    start_date: date | None = None,
+) -> list[dict]:
+    """Aggregate eligible/unposted daily credits by date for the next ``days``."""
+    first_day = start_date or utc_today()
+    last_day = first_day + timedelta(days=max(0, days - 1))
+    totals: dict[date, int] = defaultdict(int)
+    for investment in investments:
+        if investment.status != "active":
+            continue
+        for item in investment_schedule(investment):
+            if first_day <= item.due_on <= last_day:
+                totals[item.due_on] += item.amount_cents
+    return [
+        {
+            "date": due_date,
+            "amount_cents": amount,
+            "payments": [(due_date, amount)],
+        }
+        for due_date, amount in sorted(totals.items())
+    ]
 
-    Daily accrual is a display-only breakdown of the same installment amounts.
-    """
-    today = utc_today()
 
+def build_payout_forecast(*, user: User, days: int = 30) -> list[dict]:
+    """Return the user's next 30 calendar days of daily return credit estimates."""
     investments = db.session.scalars(
         select(Investment).where(
             Investment.tenant_id == user.tenant_id,
@@ -27,36 +49,4 @@ def build_payout_forecast(*, user: User, months: int = 25) -> list[dict]:
             Investment.status == "active",
         )
     ).all()
-    returns_by_date: dict[date, int] = {}
-    for investment in investments:
-        for item in investment_schedule(investment):
-            if item.due_on >= today:
-                returns_by_date[item.due_on] = (
-                    returns_by_date.get(item.due_on, 0) + item.amount_cents
-                )
-
-    first_month = date(today.year, today.month, 1)
-    projection: list[dict] = []
-    for offset in range(months):
-        period = add_months(first_month, offset)
-        payment_dates = {period.replace(day=day) for day in PAYOUT_RUN_DAYS}
-        payment_dates.update(day for day in returns_by_date if day.replace(day=1) == period)
-        payout_values: list[tuple[date, int]] = []
-        for payment_date in sorted(payment_dates):
-            if payment_date < today:
-                continue
-            payout_values.append(
-                (
-                    payment_date,
-                    returns_by_date.get(payment_date, 0),
-                )
-            )
-
-        projection.append(
-            {
-                "month": period,
-                "payments": payout_values,
-                "month_total_cents": sum(amount for _, amount in payout_values),
-            }
-        )
-    return projection
+    return build_daily_return_forecast(investments, days=days)

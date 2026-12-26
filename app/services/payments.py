@@ -1,17 +1,9 @@
-"""Payment-provider boundary and stubs.
+"""Payment-provider boundary and network-specific deposit validation.
 
-No external payment provider is integrated in this prototype. These functions
-mark the exact seam where a production provider belongs:
-
-* fiat card / ACH / SEPA: Stripe or Adyen
-* crypto deposits and payouts: a custody provider such as Fireblocks,
-  Coinbase Prime or BitGo
-* webhook verification: provider SDK signature check followed by an
-  idempotent ledger mutation
-
-The local flow creates *requests* only. In DEMO_MODE, an authenticated user
-can explicitly mark their own request confirmed/approved to exercise the
-ledger. That shortcut is disabled automatically in production.
+No chain RPC/indexer is integrated in this application yet. Deposit requests
+are pending intents. An operator must inspect a supported chain explorer and
+verify the transfer before approving it. Format validation is not proof that a
+transaction exists or that tokens reached the configured receiving address.
 """
 
 from __future__ import annotations
@@ -27,7 +19,12 @@ from .errors import ServiceError
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
 TRON_ADDRESS_RE = re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
 BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-TX_HASH_RE = re.compile(r"^(?:0x)?[a-zA-Z0-9]{8,128}$")
+
+# BSC uses EVM transaction hashes (0x + 32 bytes). TRON transaction IDs are
+# 32-byte hex values without the 0x prefix.
+BSC_TX_HASH_RE = re.compile(r"^0x[a-fA-F0-9]{64}$")
+TRON_TX_HASH_RE = re.compile(r"^[a-fA-F0-9]{64}$")
+LOCAL_DEMO_TX_ID_RE = re.compile(r"^LOCAL-TEST-(BSC|TRON)-[A-Z0-9-]{3,64}$", re.IGNORECASE)
 
 
 def validate_network(network: str) -> str:
@@ -78,13 +75,51 @@ def validate_wallet_address(address: str, network: str) -> str:
     return address
 
 
-def validate_tx_hash(value: str | None) -> str | None:
-    if not value:
-        return None
-    cleaned = value.strip()
-    if not TX_HASH_RE.fullmatch(cleaned):
-        raise ServiceError("The transaction hash format is not valid.")
-    return cleaned
+def local_demo_tx_ids_enabled() -> bool:
+    """Synthetic transaction IDs are allowed only in local/testing mode."""
+    return bool(
+        current_app.config.get("DEMO_MODE")
+        and current_app.config.get("ENV_NAME") in {"development", "testing"}
+    )
+
+
+def is_local_demo_tx_id(value: str | None, network: str | None = None) -> bool:
+    cleaned = (value or "").strip()
+    match = LOCAL_DEMO_TX_ID_RE.fullmatch(cleaned)
+    if not match:
+        return False
+    return network is None or match.group(1).lower() == network.lower()
+
+
+def validate_tx_hash(value: str | None, network: str) -> str:
+    """Validate a BSC or TRON transaction identifier for the selected chain.
+
+    Development/testing permits an explicitly labelled LOCAL-TEST ID only
+    while DEMO_MODE is enabled. Such IDs must never be accepted in production.
+    """
+    network = validate_network(network)
+    cleaned = (value or "").strip()
+    if not cleaned:
+        raise ServiceError("Enter the blockchain transaction hash.")
+
+    if is_local_demo_tx_id(cleaned, network) and local_demo_tx_ids_enabled():
+        return cleaned.upper()
+
+    if network == "bsc":
+        if BSC_TX_HASH_RE.fullmatch(cleaned):
+            return cleaned.lower()
+        raise ServiceError(
+            "Enter a valid BSC transaction hash: 0x followed by 64 hexadecimal characters."
+        )
+
+    if network == "tron":
+        if TRON_TX_HASH_RE.fullmatch(cleaned):
+            return cleaned.lower()
+        raise ServiceError(
+            "Enter a valid TRON transaction ID: 64 hexadecimal characters without 0x."
+        )
+
+    raise ServiceError("The transaction hash format is not valid for the selected network.")
 
 
 def validate_source_address(address: str, network: str) -> str:
@@ -98,18 +133,19 @@ def validate_destination_address(address: str, network: str) -> str:
 class PaymentProviderStub:
     """Documented seam for a real provider client.
 
-    A concrete implementation would create provider-side intents, return
-    hosted checkout URLs, and confirm funds only inside a verified webhook.
+    A production chain integration must verify network/chain ID, successful
+    receipt, USDT token contract, exact destination, actual token amount,
+    sender, confirmation/finality policy, and globally unique transaction ID.
     """
 
     def create_deposit_intent(self, *, tenant_id: str, user_id: str, amount_cents: int, network: str):
         raise NotImplementedError(
-            "Connect Stripe/Adyen (fiat) or Fireblocks/Coinbase Prime (crypto) here."
+            "Connect a chain indexer/custody provider here; do not credit from browser input."
         )
 
     def create_payout(self, *, tenant_id: str, request_id: str, amount_cents: int, address: str):
         raise NotImplementedError(
-            "Submit an idempotent payout to the custody/payment provider here."
+            "Connect a custody/payment provider here."
         )
 
 

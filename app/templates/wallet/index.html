@@ -10,7 +10,7 @@
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Wallet / USD</span>
     <h1>Your <em>wallet</em></h1>
-    <p>Each verified deposit opens a new {{ account_tier.name }} account. It earns a {{ account_tier.spot_bonus_bps / 100 }}% spot bonus and follows a 15-month schedule. Withdrawals include the existing 1% service fee.</p>
+    <p>Each verified deposit opens a new {{ account_tier.name }} account. It earns a {{ account_tier.spot_bonus_bps / 100 }}% spot bonus and a monthly return credited in daily 24-hour periods. Withdrawals are available only on the 10th and 25th, with the existing 1% service fee.</p>
   </div>
   <div class="page-actions">
     <a class="button button-secondary" href="#deposit">{{ icon("download", 16) }} Deposit</a>
@@ -20,26 +20,30 @@
 
 <div class="mini-stat-grid wallet-stats">
   <div class="mini-stat mini-stat-lead">
-    <span>Wallet balance</span>
+    <span>Account Deposit</span>
+    <strong>{{ totals.lifetime_deposits_cents|money }}</strong>
+    <small>Total verified deposit principal</small>
+  </div>
+
+  <div class="mini-stat">
+    <span>Available to Withdraw</span>
     <strong>{{ totals.available_cents|money }}</strong>
-    <small>USD balance · includes locked earnings</small>
+    <small>Eligible earnings available for withdrawal</small>
   </div>
+
   <div class="mini-stat">
-    <span>Reserved</span>
+    <span>Withdrawal Reserved</span>
     <strong>{{ totals.pending_cents|money }}</strong>
-    <small>Withdrawals under review</small>
+    <small>Pending withdrawals under review</small>
   </div>
+
   <div class="mini-stat">
-    <span>Lifetime deposits</span>
-      <strong>{{ totals.lifetime_deposits_cents|money }}</strong>
-    <small>Verified deposits · each opens an account</small>
-  </div>
-  <div class="mini-stat">
-    <span>Lifetime withdrawals</span>
+    <span>Lifetime Withdrawals</span>
     <strong>{{ totals.lifetime_withdrawals_cents|money }}</strong>
-    <small>Completed withdrawals</small>
+    <small>Total completed withdrawals</small>
   </div>
 </div>
+
 
 <div class="wallet-layout">
   <div class="wallet-main">
@@ -60,11 +64,10 @@
         <span class="flow-step"><i>03</i> Admin checks the transfer</span>
       </div>
       <p class="panel-note">
-          Payout schedule reference: The original plan uses ₹6,500 per scheduled
-          installment on the 10th and 25th (₹13,000 per month). These INR figures
-          are informational only, not fixed payouts for every account. Actual
-          account returns are calculated in USD at 12.381% of the deposited
-          principal.
+        The 5% spot bonus is credited when the deposit is approved. The 12.381%
+        monthly return is divided by the actual number of days in each calendar
+        month and credited once per completed 24-hour period. The first daily
+        return is not credited immediately at approval.
       </p>
       <form class="auth-form deposit-form" method="post" action="{{ url_for('wallet.deposit') }}" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -73,7 +76,7 @@
             <label class="field-label" for="{{ deposit_form.amount.id }}">Amount (USD)</label>
             <div class="amount-input-wrap">
               <span>$</span>
-              {{ deposit_form.amount(class="field-input", readonly=true, inputmode="decimal", data_amount_input="deposit") }}
+              {{ deposit_form.amount(class="field-input", inputmode="decimal", autocomplete="off", data_amount_input="deposit") }}
             </div>
             {% for error in deposit_form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
             <p class="field-hint">Minimum deposit of $500 required to open an account.</p>
@@ -126,40 +129,29 @@
           · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).
         </p>
         <p class="panel-note">
-          Scheduled installments are credited on the 10th and 25th. Daily progress
-          is an informational breakdown, not a separately withdrawable amount.
-          Submit a withdrawal request after the scheduled installment is credited.
-          The existing 1% service fee applies.
+          Withdrawals may be requested only on the 10th and 25th (UTC) of each month.
+          You may request any amount up to your total available earnings, including
+          credited daily returns, the spot bonus and referral commissions. Invested
+          deposit principal is not withdrawable. The 1% service fee is included in
+          the amount reserved from your earnings.
         </p>
         <div class="withdrawal-progress">
-          {% for a in withdrawal_accounts %}
           <div>
-            <strong>Account {{ a.id[:8] }}</strong>
-            <span>{{ "Payout available" if a.withdrawable > 0 else "Accruing" }}</span>
-            <progress aria-label="Daily progress toward next scheduled installment" max="{{ a.required }}" value="{{ [a.daily, a.required]|min }}"></progress>
-            <small>{{ a.daily|money }} accrued toward {{ a.required|money }} · due {{ a.due_on|date("%b %d, %Y") if a.due_on else "—" }}</small>
-            <small><strong>{{ a.withdrawable|money }}</strong> scheduled payout available before the fee</small>
+            <strong>Total available earnings</strong>
+            <span>{{ available_earnings_cents|money }}</span>
+            <small>Currently spendable earnings across all accounts and referral credits.</small>
+            <small><strong>{{ maximum_net_withdrawal_cents|money }}</strong> maximum amount you can receive after the 1% fee.</small>
           </div>
-          {% else %}<p>Your first verified deposit will appear here.</p>{% endfor %}
         </div>
-        <label class="field-label" for="account_id">Deposit account</label>
-        <select class="field-input" id="account_id" name="account_id" required>
-          <option value="">Choose an account</option>
-          {% for a in withdrawal_accounts %}
-          <option value="{{ a.id }}" {% if a.withdrawable <= 0 %}disabled{% endif %} {% if withdrawal_form.account_id.data == a.id %}selected{% endif %}>{{ a.id[:8] }} · {{ "Not yet available" if a.withdrawable <= 0 else (a.withdrawable|money ~ " available") }}</option>
-          {% endfor %}
-        </select>
-        {% for error in withdrawal_form.account_id.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-        {{ field(withdrawal_form.include_affiliate, hint="Spot bonus and referral balance available: " ~ (affiliate_available|money) ~ ". When selected, it covers any shortfall from the chosen unlocked account, including the fee.") }}
         <div class="form-split">
           <div class="amount-field">
             <label class="field-label" for="{{ withdrawal_form.amount.id }}">Amount to receive (USD)</label>
             <div class="amount-input-wrap">
               <span>$</span>
-              {{ withdrawal_form.amount(class="field-input", inputmode="decimal", data_amount_input="withdraw") }}
+              {{ withdrawal_form.amount(class="field-input", inputmode="decimal", max="%.2f"|format(maximum_net_withdrawal_cents / 100), data_amount_input="withdraw") }}
             </div>
             {% for error in withdrawal_form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
-            <p class="field-hint">A 1% fee is added to your request.</p>
+            <p class="field-hint">The 1% fee is added to the amount you request. Maximum currently available: {{ maximum_net_withdrawal_cents|money }}.</p>
           </div>
           {{ field(withdrawal_form.network, label="Network") }}
         </div>
@@ -168,7 +160,7 @@
 
         {{ field(withdrawal_form.acknowledge) }}
 
-        <button class="button button-primary button-full" type="submit" {% if not withdrawal_open or not has_eligible_account %}disabled{% endif %}>{{ icon("send", 15) }} Request withdrawal</button>
+        <button class="button button-primary button-full" type="submit" {% if not withdrawal_open or not has_withdrawable_earnings %}disabled{% endif %}>{{ icon("send", 15) }} Request withdrawal</button>
       </form>
     </section>
 
@@ -209,7 +201,7 @@
             <div>
               <strong>Withdrawal · receive {{ transaction.details.get("requested_net_cents", transaction.amount_cents)|money }}</strong>
               <p>{{ networks.get(transaction.details.network, transaction.details.network) }} → {{ transaction.details.destination_address|mask_address }}</p>
-              {% if transaction.investment_id %}<p>Account {{ (transaction.investment_id|string)[:8] }} · {{ transaction.details.account_debit_cents|money }} from account earnings · {{ transaction.details.affiliate_debit_cents|money }} from affiliates</p>{% endif %}
+              <p>Total earnings reserved {{ transaction.details.get("earnings_debit_cents", transaction.amount_cents)|money }}</p>
               <p>1% fee {{ transaction.details.get("service_fee_cents", 0)|money }} · total reserved {{ transaction.amount_cents|money }}</p>
               <span class="request-ref">{{ transaction.reference }}</span>
             </div>
