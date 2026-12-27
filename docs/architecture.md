@@ -103,20 +103,13 @@ is neither reduced nor used to pay commissions.
 
 ## Return settlement
 
-Each investment snapshots its monthly rate and term at purchase time. The
-`months_credited` column is the materialised cursor, while
-`next_credit_on` drives eligibility.
-
-1. A scheduler calls `credit_due_returns()` (CLI: `flask credit-returns`).
-2. The service selects active positions whose `next_credit_on` is due.
-3. For each position it credits one month at a time, writes a `return`
-   transaction with key `return:<investment>:<month>`, advances the cursor, and
-   marks the position `matured` after the final instalment.
-4. One commit covers the batch. A retry is safe because the unique idempotency
-   key blocks a duplicate month.
-
-Late jobs catch up: the loop continues while the cursor is due, so a scheduler
-outage does not silently skip instalments.
+Each investment snapshots its approved base and term. The processor records
+completed daily periods in `investment_return_accruals`. Wallet credits occur
+only on the 10th and 25th UTC, in batches linked to unpaid accruals.
+Investment and wallet locks protect concurrent processing. The credit, batch
+and accrual links commit together. Matured investments with unpaid accruals
+remain eligible. Historical positions require explicit reconciliation before
+automatic processing.
 
 ## Referral resolution
 

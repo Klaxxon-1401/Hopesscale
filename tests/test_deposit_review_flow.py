@@ -501,8 +501,11 @@ def test_first_daily_return_waits_exactly_24_hours_after_deposit_approval(app, m
     assert wallet_totals(member)["available_cents"] == 2_500  # immediate 5% bonus only
 
     first_credit = credit_due_returns(user_id=member.id, as_of=first_due_at)
-    assert first_credit.credited_count == 1
-    assert first_credit.credited_cents == 199
-    assert wallet_totals(member)["available_cents"] == 2_699
+    assert first_credit.credited_count == 0
+    assert wallet_totals(member)["available_cents"] == 2_500
+    settled = credit_due_returns(user_id=member.id, as_of=datetime(2027, 1, 10, 14, tzinfo=timezone.utc))
+    assert settled.credited_count == 1
+    assert settled.credited_cents > 199
+    assert wallet_totals(member)["available_cents"] == 2_500 + settled.credited_cents
     assert credit_due_returns(user_id=member.id, as_of=first_due_at).credited_count == 0
 

@@ -132,38 +132,24 @@ def test_commission_payout_is_idempotent(app):
 
 
 def test_return_settlement_waits_24_hours_catches_up_and_never_double_pays(app, monkeypatch):
-    approval_at = datetime(2027, 1, 30, 10, 0, tzinfo=timezone.utc)
+    approval_at = datetime(2027, 1, 30, 10, tzinfo=timezone.utc)
     monkeypatch.setattr("app.services.wallet.utcnow", lambda: approval_at)
     user = make_user(email="returns@example.com")
     fund_wallet(user, 100_000)
     account, = get_user_investments(user)
     schedule = investment_schedule(account, include_paid=True)
     assert schedule[0].due_on == date(2027, 1, 31)
-
-    before_24h = approval_at + timedelta(hours=23, minutes=59, seconds=59)
-    early = credit_due_returns(user_id=user.id, as_of=before_24h)
-    assert early.credited_count == 0
-    assert wallet_totals(user)["available_cents"] == 5_000
-    assert account.daily_credits_credited == 0
-
-    first_due = approval_at + timedelta(hours=24)
-    first = credit_due_returns(user_id=user.id, as_of=first_due)
-    assert first.credited_count == 1
-    assert first.credited_cents == schedule[0].amount_cents
-    assert wallet_totals(user)["available_cents"] == 5_000 + schedule[0].amount_cents
-
-    three_days = credit_due_returns(user_id=user.id, as_of=approval_at + timedelta(days=3))
-    assert three_days.credited_count == 2
-    assert three_days.credited_cents == sum(item.amount_cents for item in schedule[1:3])
+    assert credit_due_returns(user_id=user.id, as_of=approval_at + timedelta(hours=23)).credited_count == 0
+    assert account.accrued_periods == 0
     assert credit_due_returns(user_id=user.id, as_of=approval_at + timedelta(days=3)).credited_count == 0
-    assert account.daily_credits_credited == 3
-
-    monkeypatch.setattr(
-        "app.services.investments.utcnow",
-        lambda: approval_at + timedelta(days=3, hours=23),
-    )
-    with pytest.raises(ServiceError, match="complete 24-hour period"):
-        demo_simulate_next_return(user=user, investment_id=account.id)
+    assert account.accrued_periods == 3
+    assert wallet_totals(user)["available_cents"] == 5_000
+    settlement = datetime(2027, 2, 10, 10, tzinfo=timezone.utc)
+    result = credit_due_returns(user_id=user.id, as_of=settlement)
+    assert result.credited_count == 1
+    assert result.credited_cents == sum(item.amount_cents for item in schedule[:11])
+    assert wallet_totals(user)["available_cents"] == 5_000 + result.credited_cents
+    assert credit_due_returns(user_id=user.id, as_of=settlement).credited_count == 0
 
 
 def test_investment_matures_after_full_term(app, monkeypatch):
@@ -172,21 +158,16 @@ def test_investment_matures_after_full_term(app, monkeypatch):
     user = make_user(email="mature@example.com")
     fund_wallet(user, 100_000)
     account, = get_user_investments(user)
-    all_daily_periods = investment_schedule(account, include_paid=True)
-    assert len(all_daily_periods) > 400
-
-    term_end = approval_at + timedelta(days=len(all_daily_periods))
+    periods = investment_schedule(account, include_paid=True)
+    term_end = approval_at + timedelta(days=len(periods))
     result = credit_due_returns(user_id=user.id, as_of=term_end)
-
-    assert account.daily_credits_credited == len(all_daily_periods)
-    assert account.months_credited == account.term_months
+    assert account.accrued_periods == len(periods)
     assert account.status == "matured"
-    assert result.credited_count == len(all_daily_periods)
+    assert result.credited_count == 0
     assert result.investments_matured == 1
-    assert credit_due_returns(user_id=user.id, as_of=term_end).credited_count == 0
-
-    with pytest.raises(ServiceError):
-        demo_simulate_next_return(user=user, investment_id=account.id)
+    result = credit_due_returns(user_id=user.id, as_of=datetime(2028, 4, 10, tzinfo=timezone.utc))
+    assert result.credited_cents == sum(item.amount_cents for item in periods)
+    assert credit_due_returns(user_id=user.id, as_of=datetime(2028, 4, 10, tzinfo=timezone.utc)).credited_count == 0
 
 
 def test_portfolio_summary_isolated_by_user(app):
@@ -205,25 +186,19 @@ def test_portfolio_summary_isolated_by_user(app):
 
 
 def test_completed_portfolio_shows_actual_daily_schedule_total(app, client, monkeypatch):
-    approval_at = datetime(2027, 1, 15, 12, 0, tzinfo=timezone.utc)
-    term_end = datetime(2028, 4, 15, 12, 0, tzinfo=timezone.utc)
+    approval_at = datetime(2027, 1, 15, 12, tzinfo=timezone.utc)
+    settlement = datetime(2028, 4, 25, 12, tzinfo=timezone.utc)
     monkeypatch.setattr("app.services.wallet.utcnow", lambda: approval_at)
     user = make_user(email="daily-total-display@example.com")
     deposit = fund_wallet(user, 100_000)
     account = db.session.get(Investment, deposit.investment_id)
-    scheduled_total = sum(
-        item.amount_cents for item in investment_schedule(account, include_paid=True)
-    )
-    # Calendar-day proration can make the actual 15-month schedule differ by
-    # a few cents from 15 * the rounded reference monthly amount.
-    assert scheduled_total != account.monthly_return_cents * account.term_months
-
-    monkeypatch.setattr("app.services.investments.utcnow", lambda: term_end)
-    result = credit_due_returns(user_id=user.id, as_of=term_end)
-    assert result.credited_count == len(investment_schedule(account, include_paid=True))
-
+    periods = investment_schedule(account, include_paid=True)
+    expected = sum(item.amount_cents for item in periods)
+    result = credit_due_returns(user_id=user.id, as_of=settlement)
+    assert result.credited_cents == expected
+    assert account.status == "matured"
+    monkeypatch.setattr("app.services.investments.utcnow", lambda: settlement)
     login(client, user.email)
     response = client.get("/portfolio")
     assert response.status_code == 200
-    expected = f"${scheduled_total / 100:,.2f}".encode()
-    assert expected in response.data
+    assert f"${expected / 100:,.2f}".encode() in response.data

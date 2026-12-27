@@ -27,7 +27,7 @@
   <span class="ledger-icon ledger-icon-{{ transaction.kind }}">{{ kind_icon(transaction.kind) }}</span>
   <div class="ledger-main">
     <div class="ledger-title">
-      <strong>{% if transaction.kind == "investment" %}Position allocation{% elif transaction.details.get("credit_type") == "deposit_bonus" %}Deposit bonus{% elif transaction.details.get("credit_type") == "daily_deposit_growth" %}Daily deposit growth{% elif transaction.kind == "return" %}Position distribution credit{% else %}{{ transaction.description }}{% endif %}</strong>
+      <strong>{% if transaction.kind == "withdrawal" %}{{ transaction.withdrawal_label }}{% elif transaction.kind == "investment" %}Position allocation{% elif transaction.details.get("credit_type") == "deposit_bonus" %}Deposit bonus{% elif transaction.details.get("credit_type") == "daily_deposit_growth" %}Daily deposit growth{% elif transaction.kind == "return" %}Position distribution credit{% else %}{{ transaction.description }}{% endif %}</strong>
       {{ status_badge(transaction.status) }}
     </div>
     <div class="ledger-meta">

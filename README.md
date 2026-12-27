@@ -1,7 +1,7 @@
 # Hopesscale
 
 A full-stack **educational fintech prototype**: a dark, editorial investment
-workspace with wallet funding, monthly return amounts credited daily, and a five-level
+workspace with wallet funding, daily accruals and twice-monthly settlement, and a five-level
 referral commission engine. The application is intentionally complete enough to
 demonstrate real product mechanics while refusing to pretend that it handles
 real money.
@@ -22,21 +22,22 @@ real money.
 - One account plan with a minimum deposit of $500, a 5% one-time
   deposit bonus, and a 12.381% monthly return calculated on the
   actual verified principal. Each monthly amount is divided by the actual
-  number of calendar days (28/29/30/31) and credited daily after each
-  completed 24-hour period from deposit approval for 15 months. There is
-  no half-month lump-sum return. Five-level referral commissions are paid
+  number of calendar days (28/29/30/31) and accrued after each completed
+  24-hour period from deposit approval for 15 months. Returns settle on the
+  10th and 25th UTC. Five-level referral commissions are paid
   when deposits are verified.
 - Every user has a short member/referral ID and can own any number of accounts.
   Each verified deposit opens one account with its own unique short account ID,
   tier snapshot,
   amount and daily return schedule. Affiliate credits from that deposit go to
   the referrer's wallet.
-- Daily returns are separate ledger credits, posted only after each completed
-  24-hour period. Withdrawal requests are accepted only on the 10th and 25th;
+- Daily returns accrue separately from wallet cash and settle on the 10th
+  and 25th UTC without a settlement minimum. Spot bonuses can be withdrawn
+  separately after 24 hours; combined return and referral requests are accepted on the 10th and 25th;
   members may request available wallet earnings (bonus, daily returns and
-  referral commissions), less the 1% fee. Invested deposit principal is not
-  withdrawable. Pending withdrawals reserve the requested net amount plus fee.
-- A scheduler entry point that catches up due daily credits idempotently. A
+  referral commissions), with a 2% fee deducted from the requested amount. Invested deposit principal is not
+  withdrawable. Pending withdrawals reserve the requested gross amount. Approval credits the fee to the admin service-fee wallet.
+- A scheduler entry point that catches up daily accruals and settles them idempotently. A
   systemd service/timer example runs it every five minutes so an eligible daily
   credit is posted shortly after its exact 24-hour due time even when a member
   is not browsing the site.
@@ -88,16 +89,16 @@ deposit bonus is credited to the member's wallet.
 
 The monthly return reference is calculated at 12.381% of the actual verified
 principal. Each calendar month's amount is divided by that calendar month's
-actual number of days (28/29/30/31). A daily credit is posted only after each
-completed 24-hour period from the deposit approval timestamp. The 5% spot
-bonus is credited immediately on approval; no half-month amount is paid as a
-lump sum. The 15-month account term is measured from the approval timestamp.
+actual number of days (28/29/30/31). Each completed 24-hour period accrues
+separately from wallet cash. Unpaid returns settle on the 10th and 25th UTC.
+The 5% spot bonus is credited immediately on approval. The 15-month account
+term is measured from the approval timestamp.
 
-Withdrawals are a separate process: members may submit a request only on the
-10th or 25th (UTC). They may request any amount up to their spendable wallet
-earnings (bonus, daily returns, referral commissions and other credited
-earnings), less the 1% fee. The invested deposit principal is excluded. The
-existing minimum withdrawal amount remains $25 unless changed in configuration.
+Spot bonuses become separately withdrawable 24 hours after deposit approval, on any day.
+Daily returns and five-level referral commissions are combined for withdrawal on
+the 10th and 25th (UTC), with a $15 minimum. Both withdrawal types deduct the
+2% fee from the requested amount. Invested principal is excluded. Pending requests
+reserve the gross amount; rejection refunds it in full.
 
 Verified deposits also trigger five-level referral commissions:
 
@@ -304,34 +305,25 @@ A legacy $2,500 Meridian position credits **$31.25** per month for 12 months,
 then matures. Rates are illustrative; the annualised figure is a simple display
 multiple, not a compounding promise.
 
-### Daily return settlement
+### Daily accrual and return settlement
 
-Each deposit-funded account stores a daily-credit cursor, `next_credit_on`,
-and `matures_on`. The first daily return becomes eligible at exactly 24 hours
-after the verified deposit approval timestamp. For each earning date, the
-monthly return cents are divided by the number of days in that calendar month;
-remainder cents are assigned to the earliest days so a complete calendar month
-adds up exactly to the configured monthly return. Each daily ledger credit uses
-an idempotency key `daily-return:<investment_id>:<earning_date>`, so retries
-cannot double-credit a day. Late scheduler runs catch up each missed daily
-period individually.
+Each account accrues completed 24-hour periods from approval. The monthly
+reference is divided by the number of days in the earning date's calendar
+month, with remainder cents assigned to the earliest dates. Accruals remain
+separate from wallet cash. On the 10th and 25th UTC, the processor credits all
+positive unpaid accruals in batches. Each accrual can be settled once. There is
+no settlement minimum.
 
-The application also attempts a catch-up when a signed-in user makes a
-request. For unattended daily wallet credits, configure the `credit-returns`
-CLI command to run periodically (for example every 15 minutes); it posts only
-periods whose full 24-hour due time has passed. The default command uses the
-current UTC timestamp. The optional `--as-of YYYY-MM-DD` flag is for date-based
-backfills and treats that date as a full-day cutoff.
+Signed-in requests also attempt catch-up. Run `credit-returns` periodically
+for unattended processing. The command uses current UTC time. `--as-of`
+accepts only today's UTC date and cannot backdate or future-date payments.
 
-In production, call the CLI from a scheduler:
+Existing investments default to review. Their terms and historical payment
+coverage must be explicitly verified before automatic settlement. The additive
+schema proposal is in `docs/sql/investment_return_settlement.sql`. Review and
+authorize migrations separately before using an existing database.
 
-```cron
-# Every hour; the command is idempotent and catches up missed periods.
-0 * * * * cd /srv/hopesscale && .venv/bin/flask --app run.py credit-returns >> /var/log/hopesscale-returns.log 2>&1
-```
-
-For larger deployments, use Celery beat, Cloud Scheduler, or a queue worker and
-call the same service function with a database advisory lock per tenant.
+For larger deployments, a scheduler or queue worker can call the same service.
 
 ### Referral commissions
 
@@ -364,9 +356,9 @@ edges upward with cycle protection and a hard five-level cap. Each payout has a 
 
 - **Deposit:** creates a pending transaction. The balance changes only when a
   reviewer confirms the external transfer. Duplicate transaction hashes supplied to the service are rejected per tenant.
-- **Withdrawal:** accepts requests only on the 10th and 25th (UTC), validates
-  that the net request plus the 1% fee fits the available earnings wallet,
-  reserves that gross amount immediately, and creates a pending transaction.
+- **Withdrawal:** spot bonuses unlock after 24 hours. Combined returns and referrals require the 10th or 25th (UTC) and a $15 minimum. The service validates
+  that the gross request fits the available earnings wallet,
+  reserves the requested amount immediately and creates a pending transaction. The fee is credited to the admin service-fee wallet on approval.
   Approval marks it sent; rejection writes a separate `withdrawal_refund`
   credit so the statement remains auditable. The principal already allocated
   to an investment is not in available wallet cash and cannot be withdrawn.
@@ -458,13 +450,10 @@ handlers and must not be exposed in production.
 
 ### Daily return settlement scheduler
 
-Authenticated requests also catch up due credits for the signed-in member. For
-unattended settlement, install the example systemd service and timer from
-`deploy/systemd/` on the VPS. They use the deployment's actual app paths and
-`/etc/hopesscale.env`, and invoke the idempotent `credit-returns` command every
-five minutes. A run never credits early: each credit still requires the exact
-24-hour eligibility time. If the timer is late or the host was offline, the
-next run catches up any due daily credits without duplicates.
+Authenticated requests also catch up accruals for the signed-in member.
+The example systemd timer invokes the idempotent `credit-returns` command every
+five minutes. Wallet settlement occurs only on the 10th and 25th UTC. Missed
+accruals remain unpaid until an authorized date.
 
 The unit files are templates only. They are not installed or enabled by this
 code update. Review them and install them as a separate production deployment

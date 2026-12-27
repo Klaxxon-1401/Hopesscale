@@ -7,10 +7,13 @@ never be the only line of defence.
 
 from __future__ import annotations
 
+import uuid
+
 from flask import current_app
 from flask_wtf import FlaskForm
 from wtforms import (
     BooleanField,
+    HiddenField,
     PasswordField,
     SelectField,
     StringField,
@@ -220,6 +223,7 @@ class DepositForm(FlaskForm):
 
 
 class WithdrawalForm(FlaskForm):
+    request_token = HiddenField(default=lambda: uuid.uuid4().hex, validators=[DataRequired()])
     amount = StringField(
         "Amount",
         filters=[_strip],
@@ -241,6 +245,12 @@ class WithdrawalForm(FlaskForm):
     )
     submit = SubmitField("Request withdrawal")
 
+    def validate_request_token(self, field) -> None:
+        try:
+            uuid.UUID(field.data)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValidationError("Invalid withdrawal request token. Refresh the form.") from exc
+
     def validate_amount(self, field) -> None:
         _money_range(
             minimum=current_app.config["WITHDRAWAL_MIN_CENTS"],
@@ -251,6 +261,13 @@ class WithdrawalForm(FlaskForm):
             validate_wallet_address(field.data, self.network.data)
         except ServiceError as exc:
             raise ValidationError(exc.message) from exc
+
+
+class SpotWithdrawalForm(WithdrawalForm):
+    """Spot bonuses have no scheduled withdrawal minimum."""
+
+    def validate_amount(self, field) -> None:
+        _money_range(minimum=1)(self, field)
 
 
 class InvestmentForm(FlaskForm):

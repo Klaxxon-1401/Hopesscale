@@ -11,7 +11,7 @@ from ..models import Transaction
 from ..security import login_required
 from ..services.investments import portfolio_summary, payout_accrual_summary
 from ..constants import REFERRAL_LEVELS
-from ..services.wallet import wallet_totals
+from ..services.wallet import wallet_totals, eligible_earnings_summary, reconciled_return_ids
 from ..utils import build_area_chart, utc_today
 
 dashboard_bp = Blueprint("dashboard", __name__)
@@ -23,7 +23,7 @@ def index():
     user = g.user
     summary = portfolio_summary(user)
     totals = wallet_totals(user)
-    accrual = payout_accrual_summary(summary["active"])
+    accrual = payout_accrual_summary(summary["investments"])
     daily_rate_cents = int(accrual["daily_rate_cents"] or 0)
     deposit_amount_cents = db.session.scalar(
         select(func.coalesce(func.sum(Transaction.amount_cents), 0)).where(
@@ -75,14 +75,15 @@ def index():
         tx.amount_cents for tx in completed_returns
         if (tx.details or {}).get("credit_type") == "deposit_bonus"
     )
+    historical_returns = reconciled_return_ids(user.tenant_id)
     daily_return_earned_cents = sum(
         tx.amount_cents for tx in completed_returns
-        if (tx.details or {}).get("credit_type") == "daily_deposit_growth"
+        if (tx.details or {}).get("credit_type") == "daily_deposit_growth" or tx.id in historical_returns
     )
     today_utc = utc_today()
     daily_return_credited_today_cents = sum(
         tx.amount_cents for tx in completed_returns
-        if (tx.details or {}).get("credit_type") == "daily_deposit_growth"
+        if ((tx.details or {}).get("credit_type") == "daily_deposit_growth" or tx.id in historical_returns)
         and tx.settled_at is not None
         and tx.settled_at.date() == today_utc
     )
@@ -153,6 +154,7 @@ def index():
         completed_withdrawal_fee_cents=completed_withdrawal_fee_cents,
         summary=summary,
         totals=totals,
+        eligible_earnings=eligible_earnings_summary(user),
         pending_requests=pending_requests or 0,
         chart=chart,
         chart_labels=chart_labels,

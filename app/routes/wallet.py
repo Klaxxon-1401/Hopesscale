@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ..constants import WITHDRAWAL_REQUEST_DAYS
 from ..extensions import db, limiter
 from ..utils import add_months, utc_today
-from ..forms import DepositForm, WithdrawalForm
+from ..forms import DepositForm, WithdrawalForm, SpotWithdrawalForm
 from ..models import Transaction, User
 from ..security import login_required
 from ..services.errors import ServiceError
@@ -17,7 +17,7 @@ from ..services.wallet import (
     request_deposit,
     request_withdrawal,
     wallet_totals,
-    maximum_net_withdrawal_cents,
+    maximum_gross_withdrawal_cents,
     eligible_earnings_summary,
 )
 
@@ -28,33 +28,34 @@ def _wallet_context(
     *,
     deposit_form: DepositForm | None = None,
     withdrawal_form: WithdrawalForm | None = None,
+    spot_form: SpotWithdrawalForm | None = None,
 ) -> dict:
     pending_deposits = _query_transactions(g.user, kind="deposit")
     pending_withdrawals = _query_transactions(g.user, kind="withdrawal")
     recent = _query_transactions(g.user, kind=None, pending=False)
     totals = wallet_totals(g.user)
     eligible_earnings = eligible_earnings_summary(g.user)
-    totals["available_cents"] = eligible_earnings["available_earnings_cents"]
     today = utc_today()
     next_month = add_months(today.replace(day=1), 1)
     next_window = next(
         (today.replace(day=day) for day in WITHDRAWAL_REQUEST_DAYS if day > today.day),
         next_month.replace(day=WITHDRAWAL_REQUEST_DAYS[0]),
     )
-    maximum_net = maximum_net_withdrawal_cents(totals["available_cents"])
+    maximum_gross = maximum_gross_withdrawal_cents(totals["available_cents"])
     addresses = available_deposit_addresses()
     if deposit_form is None:
         deposit_form = DepositForm(network="")
     return {
         "totals": totals,
-        "available_earnings_cents": totals["available_cents"],
+        "available_earnings_cents": eligible_earnings["requestable_cents"],
         "eligible_earnings": eligible_earnings,
-        "maximum_net_withdrawal_cents": maximum_net,
-        "has_withdrawable_earnings": maximum_net >= current_app.config["WITHDRAWAL_MIN_CENTS"],
+        "maximum_gross_withdrawal_cents": eligible_earnings["scheduled_available_cents"],
+        "has_withdrawable_earnings": eligible_earnings["scheduled_available_cents"] >= current_app.config["WITHDRAWAL_MIN_CENTS"],
         "withdrawal_open": today.day in WITHDRAWAL_REQUEST_DAYS,
         "next_withdrawal_window": next_window,
         "deposit_form": deposit_form,
         "withdrawal_form": withdrawal_form or WithdrawalForm(),
+        "spot_form": spot_form or SpotWithdrawalForm(prefix="spot-"),
         "deposit_addresses": addresses,
         "pending_deposits": pending_deposits,
         "pending_withdrawals": pending_withdrawals,
@@ -120,24 +121,29 @@ def deposit():
 @login_required
 @limiter.limit("10 per minute", methods=["POST"])
 def withdraw():
-    form = WithdrawalForm()
+    return _submit_withdrawal("scheduled")
+
+
+@wallet_bp.post("/withdraw/spot")
+@login_required
+@limiter.limit("10 per minute", methods=["POST"])
+def withdraw_spot():
+    return _submit_withdrawal("spot")
+
+
+def _submit_withdrawal(bucket: str):
+    form = SpotWithdrawalForm(prefix="spot-") if bucket == "spot" else WithdrawalForm()
     if form.validate_on_submit():
         try:
             request_withdrawal(
-                user=g.user,
-                amount_cents=form.amount.cents,
-                network=form.network.data,
-                destination_address=form.destination_address.data,
+                user=g.user, amount_cents=form.amount.cents,
+                network=form.network.data, destination_address=form.destination_address.data,
+                bucket=bucket, request_token=form.request_token.data,
             )
         except ServiceError as exc:
             flash(exc.message, "error")
         else:
-            flash(
-                f"Withdrawal requested. The wallet hold includes the 1% fee. The amount requested is ${form.amount.cents / 100:,.2f}.",
-                "success",
-            )
+            flash("Withdrawal requested. The 2% fee is deducted from your request.", "success")
             return redirect(url_for("wallet.index"))
-    return render_template(
-        "wallet/index.html",
-        **_wallet_context(withdrawal_form=form),
-    ), 400
+    context = _wallet_context(spot_form=form) if bucket == "spot" else _wallet_context(withdrawal_form=form)
+    return render_template("wallet/index.html", **context), 400

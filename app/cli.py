@@ -277,12 +277,15 @@ def seed_demo_command() -> None:
     "as_of",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=None,
-    help="Catch up completed 24-hour daily return credits through this date (default: now).",
+    help="Deprecated. Settlement uses the current UTC time; only today's date is accepted.",
 )
 @with_appcontext
 def credit_returns_command(as_of: datetime | None) -> None:
-    """Post every daily return credit whose exact 24-hour due time has passed."""
-    result = credit_due_returns(as_of=as_of.date() if as_of else None)
+    """Accrue returns and settle on the authorized UTC dates."""
+    from .models.base import utcnow
+    if as_of and as_of.date() != utcnow().date():
+        raise click.ClickException("Settlement cannot be backdated or future-dated.")
+    result = credit_due_returns()
     click.echo(
         f"Credited {result.credited_count} return(s), "
         f"${result.credited_cents / 100:,.2f}, "

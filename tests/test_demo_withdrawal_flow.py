@@ -23,7 +23,7 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
 
     # The spendable wallet consists only of earnings credits, not principal.
     credit(wallet=member.wallet, amount_cents=5_000, kind="return",
-           description="5% spot bonus", details={"credit_type": "deposit_bonus"})
+           description="Daily return", details={"credit_type": "daily_deposit_growth"})
     credit(wallet=member.wallet, amount_cents=4_000, kind="return",
            description="Daily return", details={"credit_type": "daily_deposit_growth"})
     credit(wallet=member.wallet, amount_cents=4_000, kind="referral",
@@ -41,9 +41,10 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
     wallet_page = client.get("/wallet")
     assert wallet_page.status_code == 200
     assert b"Requests open today" in wallet_page.data
-    assert b"Total available earnings" in wallet_page.data
-    assert b"$128.71" in wallet_page.data
-    assert b"only on the 10th and 25th" in wallet_page.data
+    assert b"Scheduled returns and commissions balance" in wallet_page.data
+    assert b"Requestable now" in wallet_page.data
+    assert b"$130.00" in wallet_page.data
+    assert b"on the 10th and 25th" in wallet_page.data
     assert b"account_id" not in wallet_page.data
 
     # Date windows are enforced server-side, not only by a disabled button.
@@ -76,12 +77,12 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
     ))
     assert withdrawal is not None
     assert withdrawal.investment_id is None
-    assert withdrawal.details["requested_net_cents"] == 12_000
-    assert withdrawal.details["service_fee_cents"] == 120
-    assert withdrawal.amount_cents == 12_120
-    assert withdrawal.details["earnings_debit_cents"] == 12_120
-    assert wallet_totals(member)["available_cents"] == 880
-    assert wallet_totals(member)["pending_cents"] == 12_120
+    assert withdrawal.details["requested_net_cents"] == 11_760
+    assert withdrawal.details["service_fee_cents"] == 240
+    assert withdrawal.amount_cents == 12_000
+    assert withdrawal.details["earnings_debit_cents"] == 12_000
+    assert wallet_totals(member)["available_cents"] == 1_000
+    assert wallet_totals(member)["pending_cents"] == 12_000
 
     queue = admin_client.get("/admin")
     assert withdrawal.reference.encode() in queue.data
@@ -91,4 +92,4 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
         admin_email=admin.email,
     ).status == "completed"
     assert wallet_totals(member)["pending_cents"] == 0
-    assert wallet_totals(member)["available_cents"] == 880
+    assert wallet_totals(member)["available_cents"] == 1_000

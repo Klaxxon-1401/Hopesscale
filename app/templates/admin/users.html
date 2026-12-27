@@ -70,10 +70,17 @@
             <td>
               <div class="admin-user-row-actions">
                 <a class="button button-secondary button-sm" href="{{ url_for('admin.edit_user', user_id=user.id) }}">Edit</a>
-                <form method="post" action="{{ url_for('admin.delete_user', user_id=user.id) }}" data-confirm="Permanently delete {{ user.full_name }} and their account records? Affiliate credits already received by other users will remain in their wallets.">
+                {% if user.status == "suspended" %}
+                <form method="post" action="{{ url_for('admin.reactivate_user', user_id=user.id) }}" data-confirm="Reactivate {{ user.full_name }}?">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button class="button button-danger button-sm" type="submit">Delete</button>
+                  <button class="button button-secondary button-sm" type="submit">Reactivate</button>
                 </form>
+                {% elif user.role != "admin" %}
+                <form method="post" action="{{ url_for('admin.delete_user', user_id=user.id) }}" data-confirm="Deactivate {{ user.full_name }}? Financial records and balances will be retained.">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="button button-danger button-sm" type="submit">Deactivate</button>
+                </form>
+                {% endif %}
               </div>
             </td>
           </tr>

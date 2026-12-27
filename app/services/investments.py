@@ -12,13 +12,12 @@ from typing import Iterable
 from flask import current_app
 from sqlalchemy import func, select
 
-from ..constants import ACCOUNT_DEPOSIT_ERROR, PLANS, TIERS, Plan
+from ..constants import ACCOUNT_DEPOSIT_ERROR, TIERS
 from ..extensions import db
 from ..models import Investment, Transaction, User, Wallet
 from ..utils import add_months, utc_today, utcnow
 from . import ledger
 from .errors import ServiceError
-from .referrals import pay_commissions_for_investment
 
 
 @dataclass(slots=True)
@@ -86,118 +85,56 @@ def _daily_period_count(investment: Investment) -> int:
 
 
 def investment_schedule(investment: Investment, *, include_paid: bool = False) -> list[ScheduleItem]:
-    """Return daily 24-hour credits for deposit-funded accounts.
-
-    Each daily credit is due exactly 24 hours after the previous period began.
-    Legacy non-tier positions retain their original monthly schedule.
-    """
-    items: list[ScheduleItem] = []
-    if investment.monthly_return_base_cents is not None:
-        start_at = _account_start_at(investment)
-        total_days = _daily_period_count(investment)
-        credited = int(investment.daily_credits_credited or 0)
-        for index in range(1, total_days + 1):
-            paid = index <= credited
-            if not include_paid and paid:
-                continue
-            period_start = start_at + timedelta(days=index - 1)
-            due_at = start_at + timedelta(days=index)
-            earning_day = period_start.date()
-            month_number = (
-                (earning_day.year - start_at.year) * 12
-                + earning_day.month - start_at.month
-                + 1
-            )
-            items.append(
-                ScheduleItem(
-                    investment=investment,
-                    month_number=month_number,
-                    due_on=due_at.date(),
-                    amount_cents=daily_return_amount_cents(
-                        investment.monthly_return_cents, earning_day
-                    ),
-                    paid=paid,
-                    installment_number=index,
-                )
-            )
-        return items
-
-    for index in range(investment.term_months):
-        paid = index < investment.months_credited
-        if not include_paid and paid:
+    """Project completed 24-hour earning periods using verified base terms."""
+    from .investment_returns import RETURN_POLICY, ZERO_COMPLETE_POLICY
+    from ..models import InvestmentReturnAccrual
+    if (investment.monthly_return_cents is None
+            or investment.return_policy_version != RETURN_POLICY
+            or investment.return_reconciliation_state != "ready"):
+        return []
+    start_at = _account_start_at(investment)
+    paid = set(db.session.scalars(select(InvestmentReturnAccrual.period_index).where(
+        InvestmentReturnAccrual.investment_id == investment.id,
+        (InvestmentReturnAccrual.settlement_id.is_not(None)
+         | InvestmentReturnAccrual.historical_transaction_id.is_not(None)
+         | (InvestmentReturnAccrual.calculation_version == ZERO_COMPLETE_POLICY)),
+    )))
+    items = []
+    for index in range(1, _daily_period_count(investment) + 1):
+        if index in paid and not include_paid:
             continue
-        due_on = add_months(investment.start_on, index + 1)
-        items.append(
-            ScheduleItem(
-                investment=investment,
-                month_number=index + 1,
-                due_on=due_on,
-                amount_cents=investment.monthly_return_cents,
-                paid=paid,
-            )
-        )
+        start = start_at + timedelta(days=index - 1)
+        due = start_at + timedelta(days=index)
+        month_number = (start.year - start_at.year) * 12 + start.month - start_at.month + 1
+        items.append(ScheduleItem(investment, month_number, due.date(),
+            daily_return_amount_cents(investment.monthly_return_cents, start.date()),
+            index in paid, index))
     return items
-
 
 def payout_accrual_for_investment(
     investment: Investment, *, as_of: datetime | date | None = None
 ) -> dict[str, int | date | datetime | None]:
-    """Describe due-but-not-yet-posted daily credits and the next daily amount."""
-    if investment.status != "active":
-        return {
-            "accrued_cents": 0, "target_cents": 0, "daily_rate_cents": 0,
-            "due_on": None, "due_at": None,
-        }
-
-    if investment.monthly_return_base_cents is not None:
-        now = _as_of_datetime(as_of)
-        start_at = _account_start_at(investment)
-        term_end_at = _account_term_end_at(investment)
-        next_index = int(investment.daily_credits_credited or 0) + 1
-        due_at = start_at + timedelta(days=next_index)
-        if due_at > term_end_at:
-            return {
-                "accrued_cents": 0, "target_cents": 0, "daily_rate_cents": 0,
-                "due_on": None, "due_at": None,
-            }
-
-        daily_rate_cents = daily_return_amount_cents(
-            investment.monthly_return_cents,
-            (start_at + timedelta(days=next_index - 1)).date(),
-        )
-        accrued_cents = 0
-        index = next_index
-        while True:
-            candidate_due = start_at + timedelta(days=index)
-            if candidate_due > now or candidate_due > term_end_at:
-                break
-            earning_day = (start_at + timedelta(days=index - 1)).date()
-            accrued_cents += daily_return_amount_cents(
-                investment.monthly_return_cents, earning_day
-            )
-            index += 1
-        return {
-            "accrued_cents": accrued_cents,
-            "target_cents": daily_rate_cents,
-            "daily_rate_cents": daily_rate_cents,
-            "due_on": due_at.date(),
-            "due_at": due_at,
-        }
-
-    # Legacy, non-deposit-funded positions retain their original monthly model.
-    today = _as_of_datetime(as_of).date()
-    due_on = add_months(investment.start_on, investment.months_credited + 1)
-    monthly_cents = int(investment.monthly_return_cents)
-    elapsed = max((today - investment.start_on).days, 0)
-    daily_rate_cents = (monthly_cents + 15) // 30
-    accrued_cents = min(monthly_cents, daily_rate_cents * elapsed)
-    return {
-        "accrued_cents": accrued_cents,
-        "target_cents": monthly_cents,
-        "daily_rate_cents": daily_rate_cents,
-        "due_on": due_on,
-        "due_at": None,
-    }
+    """Report recorded unpaid accruals without changing wallet cash."""
+    from ..models import InvestmentReturnAccrual
+    cutoff = _as_of_datetime(as_of)
+    unpaid = db.session.scalar(select(func.coalesce(func.sum(InvestmentReturnAccrual.amount_cents), 0)).where(
+        InvestmentReturnAccrual.investment_id == investment.id,
+        InvestmentReturnAccrual.period_ended_at <= cutoff,
+        InvestmentReturnAccrual.settlement_id.is_(None),
+        InvestmentReturnAccrual.historical_transaction_id.is_(None),
+    ))
+    rate = 0
+    due = None
+    if investment.status == "active" and investment.monthly_return_cents is not None:
+        start = _account_start_at(investment)
+        index = investment.accrued_periods
+        due = start + timedelta(days=index + 1)
+        if due <= _account_term_end_at(investment):
+            rate = daily_return_amount_cents(investment.monthly_return_cents, (start + timedelta(days=index)).date())
+        else:
+            due = None
+    return {"accrued_cents": int(unpaid or 0), "target_cents": rate,
+            "daily_rate_cents": rate, "due_on": due.date() if due else None, "due_at": due}
 
 def payout_accrual_summary(
     investments: Iterable[Investment], *, as_of: date | None = None
@@ -269,13 +206,6 @@ def get_user_investments(user: User) -> list[Investment]:
     )
 
 
-def _plan_for_code(plan_code: str) -> Plan:
-    plan = PLANS.get(plan_code)
-    if plan is None:
-        raise ServiceError("Choose one of the available plans.")
-    return plan
-
-
 def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Investment:
     """Debit wallet cash, open a position and distribute referral commissions.
 
@@ -283,13 +213,13 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
     Either the position and every associated ledger entry exist, or none do.
     """
     tier = TIERS.get(plan_code)
-    plan = _plan_for_code(plan_code) if tier is None else None
-    plan_name = tier.name if tier else plan.name
-    term_months = tier.term_months if tier else plan.term_months
-    if tier and amount_cents < tier.entry_amount_usd_cents:
+    if tier is None:
+        raise ServiceError("This plan has no approved daily-return base.")
+    from .investment_returns import RETURN_POLICY
+    plan_name = tier.name
+    term_months = tier.term_months
+    if amount_cents < tier.entry_amount_usd_cents:
         raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
-    if plan and amount_cents < plan.min_cents:
-        raise ServiceError(f"{plan_name} requires at least ${plan.min_cents / 100:,.0f}.")
     if amount_cents > 5_000_000_00:  # $5m prototype guard rail
         raise ServiceError("Amount exceeds the prototype position limit.")
 
@@ -298,27 +228,25 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
         raise ServiceError("Add funds to your wallet before investing.")
 
     today = utc_today()
-    monthly_return_base_cents = tier.monthly_return_usd_cents if tier else None
-    monthly_rate_bps = (
-        (monthly_return_base_cents * 10_000 + 100_000 // 2)
-        // 100_000
-        if tier
-        else plan.monthly_rate_bps
-    )
+    monthly_return_base_cents = tier.monthly_return_usd_cents
+    monthly_rate_bps = (monthly_return_base_cents * 10_000 + 100_000 // 2) // 100_000
     investment = Investment(
         tenant_id=user.tenant_id,
         user_id=user.id,
-        plan_code=tier.code if tier else plan.code,
+        plan_code=tier.code,
         plan_name=plan_name,
         principal_cents=amount_cents,
         monthly_rate_bps=monthly_rate_bps,
         monthly_return_base_cents=monthly_return_base_cents,
+        return_policy_version=RETURN_POLICY,
+        return_reconciliation_state="ready",
+        accrued_periods=0,
         term_months=term_months,
         daily_credits_credited=0,
         status="active",
         start_on=today,
         matures_on=add_months(today, term_months),
-        next_credit_on=(utcnow() + timedelta(hours=24)).date() if tier else add_months(today, 1),
+        next_credit_on=(utcnow() + timedelta(hours=24)).date(),
     )
     db.session.add(investment)
     db.session.flush()
@@ -330,15 +258,10 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
         description=f"{plan_name} allocation",
         investment_id=investment.id,
         details={
-            "plan_code": tier.code if tier else plan.code,
+            "plan_code": tier.code,
             "term_months": term_months,
         },
     )
-
-    # Current account tiers pay referral commissions when the source deposit
-    # is verified. Preserve position-triggered commissions for legacy plans.
-    if tier is None:
-        pay_commissions_for_investment(user, investment)
 
     try:
         db.session.commit()
@@ -368,6 +291,7 @@ def create_account_from_verified_deposit(
         raise ServiceError("This deposit already has an account attached.")
 
     approval_at = _as_utc(deposit.settled_at or utcnow())
+    from .investment_returns import RETURN_POLICY
     term_end_date = add_months(approval_at.date(), tier.term_months)
     first_daily_due_at = approval_at + timedelta(hours=24)
     monthly_return_base_cents = tier.monthly_return_usd_cents
@@ -383,6 +307,9 @@ def create_account_from_verified_deposit(
         principal_cents=amount_cents,
         monthly_rate_bps=monthly_rate_bps,
         monthly_return_base_cents=monthly_return_base_cents,
+        return_policy_version=RETURN_POLICY,
+        return_reconciliation_state="ready",
+        accrued_periods=0,
         term_months=tier.term_months,
         months_credited=0,
         daily_credits_credited=0,
@@ -423,203 +350,44 @@ def create_account_from_verified_deposit(
     }
     return account
 
-def _settle_one(investment: Investment) -> Transaction | None:
-    """Credit one legacy monthly return. Current deposit-tier accounts use daily credits."""
-    if investment.status != "active":
-        return None
-    payment_number = investment.months_credited + 1
-    if payment_number > investment.term_months:
-        investment.status = "matured"
-        return None
-    idempotency_key = f"return:{investment.id}:{payment_number}"
-    existing = ledger.find_by_idempotency_key(tenant_id=investment.tenant_id, key=idempotency_key)
-    if existing is not None:
-        raise ServiceError("This return period has already been settled.")
-    amount_cents = int(investment.monthly_return_cents)
-    if amount_cents <= 0:
-        raise ServiceError("This investment's return amount is not positive.")
-    wallet = ledger.get_wallet_for_update(user_id=investment.user_id, tenant_id=investment.tenant_id)
-    scheduled_on = investment.next_credit_on
-    transaction = ledger.credit(
-        wallet=wallet,
-        amount_cents=amount_cents,
-        kind="return",
-        description=f"{investment.display_plan_name} return · month {payment_number} of {investment.term_months}",
-        investment_id=investment.id,
-        details={
-            "month_number": payment_number,
-            "scheduled_on": scheduled_on.isoformat(),
-            "principal_cents": investment.principal_cents,
-            "rate_bps": investment.monthly_rate_bps,
-        },
-        idempotency_key=idempotency_key,
-        settled_at=utcnow(),
-    )
-    investment.months_credited += 1
-    investment.next_credit_on = add_months(investment.next_credit_on, 1)
-    if investment.months_credited >= investment.term_months:
-        investment.status = "matured"
-    db.session.flush()
-    return transaction
-
-
-def _credit_due_daily_returns(investment: Investment, cutoff: datetime) -> tuple[int, int, bool]:
-    """Materialise every completed 24-hour return period through ``cutoff``."""
-    start_at = _account_start_at(investment)
-    term_end_at = _account_term_end_at(investment)
-    eligible_through = min(cutoff, term_end_at)
-    credited_count = 0
-    credited_cents = 0
-    total_periods = _daily_period_count(investment)
-
-    while investment.daily_credits_credited < total_periods:
-        period_index = investment.daily_credits_credited + 1
-        period_start = start_at + timedelta(days=period_index - 1)
-        due_at = start_at + timedelta(days=period_index)
-        if due_at > eligible_through:
-            break
-
-        earning_day = period_start.date()
-        amount_cents = daily_return_amount_cents(investment.monthly_return_cents, earning_day)
-        idempotency_key = f"daily-return:{investment.id}:{earning_day.isoformat()}"
-        existing = ledger.find_by_idempotency_key(tenant_id=investment.tenant_id, key=idempotency_key)
-        if existing is None:
-            wallet = ledger.get_wallet_for_update(
-                user_id=investment.user_id, tenant_id=investment.tenant_id
-            )
-            ledger.credit(
-                wallet=wallet,
-                amount_cents=amount_cents,
-                kind="return",
-                description=f"{investment.display_plan_name} daily return · {earning_day.isoformat()}",
-                investment_id=investment.id,
-                details={
-                    "credit_type": "daily_deposit_growth",
-                    "earning_date": earning_day.isoformat(),
-                    "period_started_at": period_start.isoformat(),
-                    "eligible_at": due_at.isoformat(),
-                    "principal_cents": investment.principal_cents,
-                    "monthly_return_cents": investment.monthly_return_cents,
-                    "days_in_calendar_month": calendar.monthrange(earning_day.year, earning_day.month)[1],
-                    "rate_bps": investment.monthly_rate_bps,
-                },
-                idempotency_key=idempotency_key,
-                settled_at=utcnow(),
-            )
-            credited_count += 1
-            credited_cents += amount_cents
-
-        investment.daily_credits_credited = period_index
-        db.session.flush()
-
-    matured_now = False
-    if cutoff >= term_end_at and investment.daily_credits_credited >= total_periods:
-        investment.status = "matured"
-        investment.months_credited = investment.term_months
-        investment.next_credit_on = term_end_at.date()
-        matured_now = True
-    else:
-        next_due_at = start_at + timedelta(days=investment.daily_credits_credited + 1)
-        investment.next_credit_on = next_due_at.date()
-    return credited_count, credited_cents, matured_now
-
 def credit_due_returns(
-    *,
-    tenant_id: uuid.UUID | None = None,
-    user_id: uuid.UUID | None = None,
+    *, tenant_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None,
     as_of: datetime | date | None = None,
 ) -> SettlementResult:
-    """Credit daily tier returns after each completed 24-hour period.
-
-    Legacy non-tier investments retain their monthly settlement. Each daily
-    tier credit is individually idempotent, so repeated requests or scheduler
-    catch-up runs cannot double-credit a day.
-    """
-    cutoff = _as_of_datetime(as_of)
-    query = select(Investment).where(
-        Investment.status == "active",
-        Investment.next_credit_on <= cutoff.date(),
-    )
-    if tenant_id is not None:
-        query = query.where(Investment.tenant_id == tenant_id)
-    if user_id is not None:
-        query = query.where(Investment.user_id == user_id)
-    query = query.order_by(Investment.next_credit_on).with_for_update()
-
-    investments = db.session.scalars(query).all()
-    credited_count = 0
-    credited_cents = 0
-    matured = 0
-    for investment in investments:
-        if investment.monthly_return_base_cents is not None:
-            count, cents, matured_now = _credit_due_daily_returns(investment, cutoff)
-            credited_count += count
-            credited_cents += cents
-            matured += int(matured_now)
-            continue
-
-        # Legacy positions continue to settle monthly. The scheduler's date
-        # cutoff is intentionally retained for these older records only.
-        while investment.status == "active" and investment.next_credit_on <= cutoff.date():
-            was_active = investment.status == "active"
-            transaction = _settle_one(investment)
-            if transaction is None:
-                break
-            credited_count += 1
-            credited_cents += transaction.amount_cents
-            if was_active and investment.status == "matured":
-                matured += 1
-
+    """Accrue daily and settle only on the authorized UTC dates."""
+    from .investment_returns import process_returns
+    if as_of is not None and not (
+        current_app.testing and current_app.config.get("ALLOW_TEST_RETURN_CUTOFFS", False)
+    ):
+        raise ServiceError("Explicit return cutoffs are available only in controlled tests.")
     try:
+        cutoff = _as_of_datetime(as_of)
+        count, cents, matured = process_returns(
+            tenant_id=tenant_id, user_id=user_id, cutoff=cutoff if as_of is not None else None
+        )
+        if as_of is None and count and _as_of_datetime(None).date() != cutoff.date():
+            raise ServiceError("Settlement crossed the UTC date boundary; retry on an authorized date.")
         db.session.commit()
     except Exception:
         db.session.rollback()
         raise
-    return SettlementResult(
-        credited_count=credited_count,
-        credited_cents=credited_cents,
-        investments_matured=matured,
-    )
+    return SettlementResult(count, cents, matured)
+
 
 def demo_simulate_next_return(*, user: User, investment_id: uuid.UUID) -> Transaction:
-    """Development-only helper that never bypasses the 24-hour daily rule."""
+    """Run the same authorized settlement process in demo mode."""
     if not current_app.config.get("DEMO_MODE"):
         raise ServiceError("Return simulation is disabled.", code="demo_disabled")
-    investment = db.session.scalar(
-        select(Investment).where(
-            Investment.id == investment_id,
-            Investment.tenant_id == user.tenant_id,
-            Investment.user_id == user.id,
-        ).with_for_update()
-    )
-    if investment is None:
-        raise ServiceError("Investment not found.", code="not_found")
-    if investment.status != "active":
-        raise ServiceError("This investment has already matured.")
-    if investment.monthly_return_base_cents is not None:
-        before = int(investment.daily_credits_credited or 0)
-        result = credit_due_returns(tenant_id=user.tenant_id, user_id=user.id, as_of=utcnow())
-        db.session.refresh(investment)
-        if investment.daily_credits_credited <= before or result.credited_count <= 0:
-            raise ServiceError("The next daily return is credited only after a complete 24-hour period.")
-        transaction = db.session.scalar(
-            select(Transaction).where(
-                Transaction.investment_id == investment.id,
-                Transaction.kind == "return",
-                Transaction.idempotency_key.like(f"daily-return:{investment.id}:%"),
-            ).order_by(Transaction.settled_at.desc()).limit(1)
-        )
-        if transaction is None:
-            raise ServiceError("No daily return is ready to settle.")
-        return transaction
-    transaction = _settle_one(investment)
+    result = credit_due_returns(tenant_id=user.tenant_id, user_id=user.id)
+    if not result.credited_count:
+        raise ServiceError("No investment return is ready for settlement.")
+    transaction = db.session.scalar(select(Transaction).where(
+        Transaction.tenant_id == user.tenant_id, Transaction.user_id == user.id,
+        Transaction.investment_id == investment_id, Transaction.kind == "return",
+        Transaction.idempotency_key.like(f"investment-settlement:{investment_id}:%"),
+    ).order_by(Transaction.settled_at.desc()).limit(1))
     if transaction is None:
-        raise ServiceError("No return is available to settle.")
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
+        raise ServiceError("No investment return is ready for settlement.")
     return transaction
 
 def portfolio_summary(user: User) -> dict:
@@ -636,7 +404,8 @@ def portfolio_summary(user: User) -> dict:
         )
     )
     returns_earned = int(returns_earned or 0)
-    monthly_income = sum(inv.monthly_return_cents for inv in active)
+    monthly_income = sum(inv.monthly_return_cents or 0 for inv in active)
+    accrual = payout_accrual_summary(investments)
 
     allocations = (
         [{"code": "position", "name": "Active positions", "amount_cents": active_principal, "percent": 100}]
@@ -651,6 +420,7 @@ def portfolio_summary(user: User) -> dict:
         "active_principal_cents": active_principal,
         "returns_earned_cents": returns_earned,
         "monthly_income_cents": monthly_income,
+        "unsettled_return_cents": accrual["accrued_cents"],
         "allocations": allocations,
         "next_installments": upcoming_installments(active, limit=6),
         "projection": projection,

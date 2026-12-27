@@ -39,6 +39,11 @@
       <small>{{ pending_withdrawal_count }} requests · {{ wallet_reserved_cents|money }} reserved incl. fees</small>
     </article>
     <article class="stat-card finance-stat-card">
+      <span class="stat-label">Admin service-fee wallet</span>
+      <strong class="stat-value">{{ admin_fee_balance_cents|money }}</strong>
+      <small>Fees credited on approved withdrawals</small>
+    </article>
+    <article class="stat-card finance-stat-card">
       <span class="stat-label">Wallet funds available</span>
       <strong class="stat-value">{{ wallet_available_cents|money }}</strong>
       <small>Across all user wallets</small>
@@ -62,7 +67,7 @@
       These are daily return credits calculated from each active account's
       actual principal. Each monthly return is divided by the actual number of
       calendar days, and a daily credit becomes eligible after a completed
-      24-hour period from deposit approval. The 10th and 25th are withdrawal
+      24-hour period from deposit approval. The 10th and 25th are scheduled return and referral withdrawal
       request dates only (UTC); withdrawal requests are listed separately above.
     </p>
     <div class="table-wrapper">

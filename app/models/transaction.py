@@ -106,6 +106,21 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     @property
+    def withdrawal_bucket(self) -> str:
+        if self.kind != "withdrawal":
+            return ""
+        bucket = (self.details or {}).get("withdrawal_bucket")
+        return bucket if bucket in ("spot", "scheduled") else "legacy"
+
+    @property
+    def withdrawal_label(self) -> str:
+        return {
+            "spot": "Spot bonus withdrawal",
+            "scheduled": "Returns and referral withdrawal",
+            "legacy": "Withdrawal — manual review required",
+        }.get(self.withdrawal_bucket, "")
+
+    @property
     def signed_amount_cents(self) -> int:
         return self.amount_cents if self.direction == "credit" else -self.amount_cents
 

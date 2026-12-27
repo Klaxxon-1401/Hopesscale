@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from flask import current_app
 from sqlalchemy import func, select
@@ -22,6 +22,7 @@ from ..constants import (
 from ..utils import basis_points, mask_wallet_address, utc_today
 from . import ledger
 from .errors import ServiceError
+from .service_fees import credit_withdrawal_fee, verified_withdrawal_fee
 from .payments import (
     demo_mode_enabled,
     deposit_address_for,
@@ -330,15 +331,10 @@ def admin_reject_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Tran
     return request
 
 
-def maximum_net_withdrawal_cents(available_earnings_cents: int) -> int:
-    """Largest net payout whose 1% fee also fits inside available earnings."""
+def maximum_gross_withdrawal_cents(available_earnings_cents: int) -> int:
+    """Largest gross request that fits inside available earnings."""
     available = max(0, int(available_earnings_cents))
-    net = (available * 10_000) // (10_000 + WITHDRAWAL_FEE_BPS)
-    while net > 0 and net + basis_points(net, WITHDRAWAL_FEE_BPS) > available:
-        net -= 1
-    while net + 1 + basis_points(net + 1, WITHDRAWAL_FEE_BPS) <= available:
-        net += 1
-    return net
+    return available
 
 
 def request_withdrawal(
@@ -349,65 +345,99 @@ def request_withdrawal(
     destination_address: str,
     account_id: str | None = None,
     include_affiliate: bool = False,
+    bucket: str = "scheduled",
+    request_token: str | None = None,
 ):
-    """Reserve any available earned wallet balance on the 10th or 25th.
+    """Reserve either matured spot bonuses or scheduled return and referral earnings.
 
     Deposit principal is not withdrawable: verified principal is immediately
     allocated to its investment account. The wallet contains credited earnings
     (spot bonuses, daily returns, referral commissions and refunds). The chosen
-    net amount plus the 1% service fee must fit inside that balance. Legacy
+    gross request must fit inside that balance. The fee is deducted from it. Legacy
     account_id/include_affiliate form fields are accepted but intentionally
-    ignored; withdrawals now use one combined earnings balance.
+    ignored; withdrawal types use separate eligible balances.
     """
-    if utc_today().day not in WITHDRAWAL_REQUEST_DAYS:
-        raise ServiceError("Withdrawal requests open only on the 10th and 25th (UTC).")
-    _validate_amount(amount_cents, kind="withdrawal")
-    wallet = _user_wallet(user)
-    eligible_balance = eligible_earnings_summary(user)["available_earnings_cents"]
-    fee_cents = basis_points(amount_cents, WITHDRAWAL_FEE_BPS)
-    total_debit_cents = amount_cents + fee_cents
-    if total_debit_cents > eligible_balance:
-        maximum = maximum_net_withdrawal_cents(eligible_balance)
-        raise ServiceError(
-            f"The requested amount plus the 1% fee exceeds available earnings. "
-            f"Maximum net withdrawal now: ${maximum / 100:,.2f}."
+    if bucket not in {"spot", "scheduled"}:
+        raise ServiceError("Choose a valid withdrawal type.")
+    try:
+        _user_wallet(user)
+        key = None
+        if request_token is not None:
+            try:
+                token = uuid.UUID(request_token).hex
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ServiceError("Invalid withdrawal request token.") from exc
+            key = f"withdrawal:{user.id}:{token}"
+            existing = ledger.find_by_idempotency_key(tenant_id=user.tenant_id, key=key)
+            if existing is not None:
+                details = existing.details or {}
+                if (existing.user_id != user.id or existing.kind != "withdrawal"
+                    or existing.amount_cents != amount_cents or details.get("withdrawal_bucket") != bucket
+                    or details.get("network") != network
+                    or details.get("destination_address") != (destination_address or "").strip()):
+                    raise ServiceError("This request token was already used for different withdrawal details.")
+                # Preserve loaded fields while releasing this read-only transaction's lock.
+                db.session.expunge(existing)
+                db.session.rollback()
+                return existing
+        if bucket == "scheduled":
+            if utc_today().day not in WITHDRAWAL_REQUEST_DAYS:
+                raise ServiceError("Withdrawal requests open only on the 10th and 25th (UTC).")
+            _validate_amount(amount_cents, kind="withdrawal")
+        elif amount_cents <= 0:
+            raise ServiceError("Withdrawal amount must be positive.")
+        earnings = eligible_earnings_summary(user)
+        if earnings["withdrawal_review_required"]:
+            raise ServiceError("A previous withdrawal requires manual review before new withdrawals can be requested.")
+        available = earnings["spot_available_cents" if bucket == "spot" else "scheduled_available_cents"]
+        if amount_cents > available:
+            raise ServiceError(
+                f"The requested amount exceeds available earnings. "
+                f"Maximum withdrawal now: ${available / 100:,.2f}."
+            )
+        return _reserve_withdrawal(
+            user=user, amount_cents=amount_cents, network=network,
+            destination_address=destination_address, account_id=None, idempotency_key=key,
+            allocation={"earnings_debit_cents": amount_cents, "withdrawal_bucket": bucket},
         )
-    return _reserve_withdrawal(
-        user=user,
-        amount_cents=amount_cents,
-        network=network,
-        destination_address=destination_address,
-        account_id=None,
-        allocation={"earnings_debit_cents": total_debit_cents},
-    )
+    except Exception:
+        db.session.rollback()
+        raise
+
 
 def _reserve_withdrawal(*, user: User, amount_cents: int, network: str,
                         destination_address: str, idempotency_key: str | None = None,
                         account_id=None, allocation=None):
-    _validate_amount(amount_cents, kind="withdrawal")
+    if amount_cents <= 0:
+        raise ServiceError("Withdrawal amount must be positive.")
     fee_cents = basis_points(amount_cents, WITHDRAWAL_FEE_BPS)
-    debit_cents = amount_cents + fee_cents
+    debit_cents = amount_cents
+    net_cents = amount_cents - fee_cents
     network = validate_network(network)
     destination_address = validate_destination_address(destination_address, network)
-    wallet = _user_wallet(user)
-    request = ledger.reserve_pending_withdrawal(
-        wallet=wallet,
-        amount_cents=debit_cents,
-        description=f"Withdrawal to {mask_wallet_address(destination_address)}",
-        details={
-            "network": network,
-            "destination_address": destination_address,
-            **(allocation or {}),
-            "requested_net_cents": amount_cents,
-            "service_fee_cents": fee_cents,
-            "service_fee_bps": WITHDRAWAL_FEE_BPS,
-            "review": "pending",
-            "provider": "manual",
-        },
-    )
-    request.investment_id = account_id
-    request.idempotency_key = idempotency_key
     try:
+        wallet = _user_wallet(user)
+        request = ledger.reserve_pending_withdrawal(
+            wallet=wallet,
+            amount_cents=debit_cents,
+            description=(
+                f"{'Spot bonus' if (allocation or {}).get('withdrawal_bucket') == 'spot' else 'Returns and referral'} "
+                f"withdrawal to {mask_wallet_address(destination_address)}"
+            ),
+            details={
+                "network": network,
+                "destination_address": destination_address,
+                **(allocation or {}),
+                "requested_gross_cents": amount_cents,
+                "requested_net_cents": net_cents,
+                "service_fee_cents": fee_cents,
+                "service_fee_bps": WITHDRAWAL_FEE_BPS,
+                "review": "pending",
+                "provider": "manual",
+            },
+        )
+        request.investment_id = account_id
+        request.idempotency_key = idempotency_key
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -449,6 +479,7 @@ def demo_approve_withdrawal(*, user: User, transaction_id: uuid.UUID) -> Transac
     request.settled_at = utcnow()
     request.details = {**request.details, "review": "approved", "approved_by": "demo-simulation"}
     try:
+        credit_withdrawal_fee(request)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -460,34 +491,35 @@ def admin_confirm_withdrawal(
     *, transaction_id: uuid.UUID, external_tx_id: str, admin_email: str
 ) -> Transaction:
     """Record a payout after an admin has sent it outside the application."""
-    external_tx_id = external_tx_id.strip()
-    if not external_tx_id:
-        raise ServiceError("External transaction ID is required.")
-
-    request = db.session.scalar(
-        select(Transaction).where(Transaction.id == transaction_id).with_for_update()
-    )
-    if request is None or request.kind != "withdrawal":
-        raise ServiceError("Withdrawal request not found.", code="not_found")
-    if request.status != "pending":
-        raise ServiceError("That withdrawal has already been processed.")
-
-    wallet = _user_wallet(request.user)
-    if wallet.pending_withdrawal_cents < request.amount_cents:
-        raise ServiceError("The pending withdrawal balance is inconsistent.")
-    wallet.pending_withdrawal_cents -= request.amount_cents
-    request.balance_after_cents = wallet.available_balance_cents
-    request.status = "completed"
-    request.settled_at = utcnow()
-    request.external_reference = external_tx_id
-    request.details = {
-        **request.details,
-        "external_transaction_id": external_tx_id,
-        "sent_net_cents": request.details.get("requested_net_cents", request.amount_cents),
-        "review": "sent_and_confirmed",
-        "reviewed_by": f"admin:{admin_email}",
-    }
     try:
+        external_tx_id = external_tx_id.strip()
+        if not external_tx_id:
+            raise ServiceError("External transaction ID is required.")
+        request = db.session.scalar(
+            select(Transaction).where(Transaction.id == transaction_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if request is None or request.kind != "withdrawal":
+            raise ServiceError("Withdrawal request not found.", code="not_found")
+        if request.status != "pending":
+            raise ServiceError("That withdrawal has already been processed.")
+        _, net = verified_withdrawal_fee(request)
+        wallet = _user_wallet(request.user)
+        if wallet.pending_withdrawal_cents < request.amount_cents:
+            raise ServiceError("The pending withdrawal balance is inconsistent.")
+        wallet.pending_withdrawal_cents -= request.amount_cents
+        request.balance_after_cents = wallet.available_balance_cents
+        request.status = "completed"
+        request.settled_at = utcnow()
+        request.external_reference = external_tx_id
+        request.details = {
+            **request.details,
+            "external_transaction_id": external_tx_id,
+            "sent_net_cents": net,
+            "review": "sent_and_confirmed",
+            "reviewed_by": f"admin:{admin_email}",
+        }
+        credit_withdrawal_fee(request)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -529,36 +561,37 @@ def admin_reject_withdrawal(
     *, transaction_id: uuid.UUID, admin_email: str
 ) -> Transaction:
     """Reject a payout request and release the reserved funds to its owner."""
-    request = db.session.scalar(
-        select(Transaction).where(Transaction.id == transaction_id).with_for_update()
-    )
-    if request is None or request.kind != "withdrawal":
-        raise ServiceError("Withdrawal request not found.", code="not_found")
-    if request.status != "pending":
-        raise ServiceError("That withdrawal has already been processed.")
-
-    wallet = _user_wallet(request.user)
-    if wallet.pending_withdrawal_cents < request.amount_cents:
-        raise ServiceError("The pending withdrawal balance is inconsistent.")
-    wallet.pending_withdrawal_cents -= request.amount_cents
-    request.status = "rejected"
-    request.settled_at = utcnow()
-    request.details = {
-        **request.details,
-        "review": "rejected",
-        "verification_status": "rejected_by_admin",
-        "reviewed_by": f"admin:{admin_email}",
-        "reviewed_at": utcnow().isoformat(),
-    }
-    ledger.credit(
-        wallet=wallet,
-        amount_cents=request.amount_cents,
-        kind="withdrawal_refund",
-        description=f"Refund for withdrawal {request.reference}",
-        details={"original_transaction": request.reference, "reason": "request rejected"},
-        idempotency_key=f"withdrawal-refund:{request.id}",
-    )
     try:
+        request = db.session.scalar(
+            select(Transaction).where(Transaction.id == transaction_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if request is None or request.kind != "withdrawal":
+            raise ServiceError("Withdrawal request not found.", code="not_found")
+        if request.status != "pending":
+            raise ServiceError("That withdrawal has already been processed.")
+
+        wallet = _user_wallet(request.user)
+        if wallet.pending_withdrawal_cents < request.amount_cents:
+            raise ServiceError("The pending withdrawal balance is inconsistent.")
+        wallet.pending_withdrawal_cents -= request.amount_cents
+        request.status = "rejected"
+        request.settled_at = utcnow()
+        request.details = {
+            **request.details,
+            "review": "rejected",
+            "verification_status": "rejected_by_admin",
+            "reviewed_by": f"admin:{admin_email}",
+            "reviewed_at": utcnow().isoformat(),
+        }
+        ledger.credit(
+            wallet=wallet,
+            amount_cents=request.amount_cents,
+            kind="withdrawal_refund",
+            description=f"Refund for withdrawal {request.reference}",
+            details={"original_transaction": request.reference, "reason": "request rejected"},
+            idempotency_key=f"withdrawal-refund:{request.id}",
+        )
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -577,54 +610,103 @@ def credit_due_deposit_growth(
 
 
 
-def eligible_earnings_summary(user: User) -> dict[str, int]:
-    """Calculate posted earnings using Dashboard's eligible credit categories.
+def _utc_timestamp(value: datetime) -> datetime:
+    """Database timestamps may be naive UTC on SQLite."""
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
-    Principal and legacy monthly position distributions are excluded. Pending
-    withdrawals reduce spendable funds, but not net earnings until completed.
-    """
+
+def reconciled_return_ids(tenant_id: uuid.UUID) -> set[uuid.UUID]:
+    """Return historical credits explicitly linked to verified earning periods."""
+    from ..models import InvestmentReturnAccrual
+    return set(db.session.scalars(select(InvestmentReturnAccrual.historical_transaction_id).where(
+        InvestmentReturnAccrual.tenant_id == tenant_id,
+        InvestmentReturnAccrual.historical_transaction_id.is_not(None),
+    )))
+
+
+def eligible_earnings_summary(user: User) -> dict[str, int]:
+    """Separate eligible earnings without assigning stages to historical withdrawals."""
     transactions = db.session.scalars(
         select(Transaction).where(
-            Transaction.tenant_id == user.tenant_id,
-            Transaction.user_id == user.id,
-        )
+            Transaction.tenant_id == user.tenant_id, Transaction.user_id == user.id,
+        ).order_by(Transaction.created_at, Transaction.id)
     ).all()
-    spot_bonus = daily_returns = referral = completed_withdrawals = pending_withdrawals = 0
+    deposit_times = {}
+    for tx in transactions:
+        details = tx.details or {}
+        verified = details.get("verification_status") == "operator_reviewed"
+        # Synthetic demo approvals are accepted only when demo mode is enabled.
+        if demo_mode_enabled():
+            verified = (verified or details.get("verification_status") == "local_demo_simulated"
+                        or details.get("confirmed_by") == "demo-simulation")
+        if (tx.kind == "deposit" and tx.direction == "credit" and tx.status == "completed"
+                and verified and tx.settled_at is not None):
+            deposit_times[str(tx.id)] = tx.settled_at
+    now = _utc_timestamp(utcnow())
+    historical_returns = reconciled_return_ids(user.tenant_id)
+    spot_total = vested_spot = daily_returns = referral = 0
+    spot_used = scheduled_used = completed_withdrawals = pending_withdrawals = 0
+    review_required = False
     for tx in transactions:
         details = tx.details or {}
         if tx.kind == "return" and tx.status == "completed":
-            credit_type = details.get("credit_type")
-            if credit_type == "deposit_bonus":
-                spot_bonus += int(tx.amount_cents)
-            elif credit_type == "daily_deposit_growth":
-                daily_returns += int(tx.amount_cents)
+            if details.get("credit_type") == "deposit_bonus":
+                spot_total += tx.amount_cents
+                credited_at = deposit_times.get(str(details.get("deposit_id")))
+                if credited_at and _utc_timestamp(credited_at) + timedelta(hours=24) <= now:
+                    vested_spot += tx.amount_cents
+            elif details.get("credit_type") == "daily_deposit_growth" or tx.id in historical_returns:
+                daily_returns += tx.amount_cents
         elif tx.kind == "referral" and tx.status == "completed":
             try:
                 level = int(details.get("level", 0) or 0)
             except (TypeError, ValueError):
                 level = 0
             if 1 <= level <= 5:
-                referral += int(tx.amount_cents)
-        elif tx.kind == "withdrawal" and tx.direction == "debit":
+                referral += tx.amount_cents
+        elif tx.kind == "withdrawal" and tx.direction == "debit" and tx.status in {"completed", "pending"}:
             if tx.status == "completed":
-                completed_withdrawals += int(tx.amount_cents)
-            elif tx.status == "pending":
-                pending_withdrawals += int(tx.amount_cents)
+                completed_withdrawals += tx.amount_cents
+            else:
+                pending_withdrawals += tx.amount_cents
+            bucket = details.get("withdrawal_bucket")
+            if bucket == "spot":
+                from_spot = tx.amount_cents
+            elif bucket == "scheduled":
+                from_spot = 0
+            else:
+                # Unknown stages cannot safely be assigned to either balance.
+                review_required = True
+                continue
+            spot_used += from_spot
+            scheduled_used += tx.amount_cents - from_spot
 
-    net_earnings = max(0, spot_bonus + daily_returns + referral - completed_withdrawals)
     wallet = db.session.scalar(
         select(Wallet).where(Wallet.user_id == user.id, Wallet.tenant_id == user.tenant_id)
     )
-    ledger_available = max(0, int(wallet.available_balance_cents)) if wallet else 0
-    spendable = min(ledger_available, max(0, net_earnings - pending_withdrawals))
+    balance = max(0, int(wallet.available_balance_cents)) if wallet else 0
+    spot_available = min(balance, max(0, vested_spot - spot_used))
+    scheduled_available = min(
+        max(0, balance - spot_available), max(0, daily_returns + referral - scheduled_used)
+    )
+    if review_required:
+        spot_available = scheduled_available = 0
+    scheduled_requestable = (scheduled_available if utc_today().day in WITHDRAWAL_REQUEST_DAYS
+        and scheduled_available >= current_app.config["WITHDRAWAL_MIN_CENTS"] else 0)
     return {
-        "spot_bonus_cents": spot_bonus,
+        "spot_bonus_cents": spot_total,
+        "spot_available_cents": spot_available,
+        "spot_locked_cents": max(0, spot_total - max(vested_spot, spot_used)),
         "daily_return_earned_cents": daily_returns,
         "referral_commission_cents": referral,
+        "scheduled_available_cents": scheduled_available,
+        "scheduled_requestable_cents": scheduled_requestable,
+        "requestable_cents": spot_available + scheduled_requestable,
         "completed_withdrawal_debit_cents": completed_withdrawals,
         "pending_withdrawal_cents": pending_withdrawals,
-        "net_earnings_cents": net_earnings,
-        "available_earnings_cents": spendable,
+        "withdrawal_review_required": review_required,
+        "net_earnings_cents": max(0, spot_total + daily_returns + referral - completed_withdrawals),
+        "available_earnings_cents": spot_available + scheduled_available,
     }
 
 

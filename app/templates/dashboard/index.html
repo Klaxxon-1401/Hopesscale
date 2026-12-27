@@ -39,21 +39,21 @@
 
   <article class="kpi-card kpi-card-accent">
     <div class="kpi-head">
-      <span>Daily return credited today</span>
+      <span>Settled investment returns today</span>
       <span class="kpi-icon">{{ icon("trend", 18) }}</span>
     </div>
     <strong class="kpi-value">{{ daily_return_credited_today_cents|money }}</strong>
     <div class="kpi-foot dashboard-daily-foot">
   <div class="dashboard-daily-row">
-    <span>Daily earnings credited today</span>
+    <span>Returns settled today</span>
     <strong>{{ daily_return_credited_today_cents|money }}</strong>
   </div>
   <div class="dashboard-daily-row dashboard-daily-total">
-    <span>Total daily earnings posted</span>
+    <span>Total settled returns</span>
     <strong>{{ daily_return_earned_cents|money }}</strong>
   </div>
   <span class="kpi-caption">
-    Daily credits posted after each completed 24-hour period.
+    Daily earnings settle on the 10th and 25th UTC.
   </span>
 </div>
   </article>
@@ -65,14 +65,14 @@
     </div>
     <strong class="kpi-value">{{ (spot_bonus_cents + referral_commission_cents)|money }}</strong>
     <div class="kpi-foot">
-      <span>Spot bonus + referral levels</span>
+      <span>Spot bonus and referral earnings</span>
       <a class="kpi-link" href="{{ url_for('referrals.index') }}">View referrals {{ icon("arrow-up-right", 13) }}</a>
     </div>
   </article>
 
   <article class="kpi-card kpi-card-lead">
     <div class="kpi-head">
-      <span>Total Earnings</span>
+      <span>Net cumulative earnings</span>
       <span class="kpi-icon">{{ icon("chart", 18) }}</span>
     </div>
     <strong class="kpi-value">{{ dashboard_total_cents|money }}</strong>
@@ -97,16 +97,23 @@
   <div class="dashboard-breakdown-rows">
     <span>Total verified deposits (principal)</span><b>{{ deposit_amount_cents|money }}</b>
     <span>5% spot bonus earned</span><b>{{ spot_bonus_cents|money }}</b>
-    <span>Daily return credits paid</span><b>{{ daily_return_earned_cents|money }}</b>
+    <span>Investment returns settled</span><b>{{ daily_return_earned_cents|money }}</b>
     <span>Five-level referral commissions earned</span><b>{{ referral_commission_cents|money }}</b>
     <span>Completed withdrawals paid</span><b>−{{ withdrawal_credit_cents|money }}</b>
     <span>Withdrawal service fees</span><b>−{{ completed_withdrawal_fee_cents|money }}</b>
     <span class="dashboard-breakdown-total">Net earnings after completed withdrawals.</span><b class="dashboard-breakdown-total">{{ dashboard_total_cents|money }}</b>
   </div>
   <p class="panel-note">
+    Wallet cash: {{ totals.available_cents|money }}. Withdrawal reserved: {{ totals.pending_cents|money }}.
+    Spot bonus available: {{ eligible_earnings.spot_available_cents|money }}.
+    Spot bonus awaiting 24 hours: {{ eligible_earnings.spot_locked_cents|money }}.
+    Scheduled balance: {{ eligible_earnings.scheduled_available_cents|money }}.
+    Requestable now: {{ eligible_earnings.requestable_cents|money }}.
+    <a href="{{ url_for('wallet.index') }}#withdraw">Withdraw separately in Wallet</a>.
+  </p>
+  <p class="panel-note">
         Each account's 12.381% monthly return is divided by the actual number
-        of calendar days in each month and credited after each completed 24-hour
-        period. The first daily credit is not posted at deposit approval.
+        of calendar days in each month. Completed daily periods accumulate until settlement on the 10th or 25th UTC.
   </p>
 </section>
 
@@ -135,7 +142,7 @@
 <section class="dashboard-distribution" aria-label="Illustrative distribution schedule from your accounts">
   <div class="distribution-card">
     <header class="distribution-card-head">
-      <span class="eyebrow eyebrow-light"><span></span> Daily return schedule</span>
+      <span class="eyebrow eyebrow-light"><span></span> Investment accrual schedule</span>
       <span class="distribution-network">USD</span>
     </header>
 
@@ -153,20 +160,20 @@
     <p class="distribution-equation">
       <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
       <i>·</i>
-      <strong>12.381% monthly return · credited daily after 24 hours</strong>
+      <strong>12.381% monthly reference · settles on the 10th and 25th UTC</strong>
     </p>
 
     <div class="distribution-schedule" aria-label="Next daily return credits">
       {% for item in summary.next_installments[:2] %}
       <div class="distribution-installment">
         <span class="installment-day">{{ item.due_on|date("%d") }}</span>
-        <span class="installment-date">Daily credit · {{ item.due_on|date("%b %d") }}</span>
+        <span class="installment-date">Daily accrual · {{ item.due_on|date("%b %d") }}</span>
         <strong>{{ item.amount_cents|money }}</strong>
       </div>
       {% else %}
       <div class="distribution-installment distribution-installment-empty">
         <span class="installment-day">—</span>
-        <span class="installment-date">No daily credit pending</span>
+        <span class="installment-date">No daily accrual scheduled</span>
         <strong>Verify a deposit to open your first account.</strong>
       </div>
       {% endfor %}
@@ -187,7 +194,7 @@
     </div>
     <div class="chart-head-right">
       <span class="chart-total">{{ summary.monthly_income_cents|money }}<small>/ month</small></span>
-      <span class="chip">{{ icon("clock", 13) }} Daily credits</span>
+      <span class="chip">{{ icon("clock", 13) }} Daily accruals</span>
     </div>
   </div>
 
@@ -227,7 +234,7 @@
     </div>
   </div>
   <div class="chart-footer">
-    <span>{{ icon("info", 14) }} Daily returns are credited after each completed 24-hour period; no half-month lump sum is paid.</span>
+    <span>{{ icon("info", 14) }} Daily returns accumulate and settle on the 10th and 25th UTC.</span>
     <span>{{ summary.active_count }} active account{{ "s" if summary.active_count != 1 }}</span>
   </div>
 </section>

@@ -84,7 +84,7 @@ def eligible_account(monkeypatch):
     day = date(2027, 1, 10)
     monkeypatch.setattr("app.services.wallet.utc_today", lambda: day)
     credit(wallet=user.wallet, amount_cents=5_000, kind="return",
-           description="Test spot bonus", details={"credit_type": "deposit_bonus"})
+           description="Test daily return", details={"credit_type": "daily_deposit_growth"})
     credit(wallet=user.wallet, amount_cents=4_000, kind="return",
            description="Test daily return", details={"credit_type": "daily_deposit_growth"})
     credit(wallet=user.wallet, amount_cents=4_000, kind="referral",
@@ -103,11 +103,11 @@ def test_withdrawal_reserves_total_earnings_and_rejection_refunds(app, eligible_
     )
     assert request.status == "pending"
     assert request.investment_id is None
-    assert request.details["requested_net_cents"] == 10_000
-    assert request.details["earnings_debit_cents"] == 10_100
-    assert request.details["service_fee_cents"] == 100
-    assert wallet_totals(user)["available_cents"] == before - 10_100
-    assert wallet_totals(user)["pending_cents"] == 10_100
+    assert request.details["requested_net_cents"] == 9_800
+    assert request.details["earnings_debit_cents"] == 10_000
+    assert request.details["service_fee_cents"] == 200
+    assert wallet_totals(user)["available_cents"] == before - 10_000
+    assert wallet_totals(user)["pending_cents"] == 10_000
 
     demo_reject_withdrawal(user=user, transaction_id=request.id)
     assert wallet_totals(user)["available_cents"] == before
@@ -122,7 +122,7 @@ def test_withdrawal_reserves_total_earnings_and_rejection_refunds(app, eligible_
         network="bsc", destination_address="0x" + "cd" * 20,
     )
     demo_approve_withdrawal(user=user, transaction_id=again.id)
-    assert wallet_totals(user)["available_cents"] == before - 10_100
+    assert wallet_totals(user)["available_cents"] == before - 10_000
     assert wallet_totals(user)["pending_cents"] == 0
     assert again.status == "completed"
 
@@ -143,13 +143,14 @@ def test_withdrawal_cannot_spend_invested_principal(app, monkeypatch):
     assert account.principal_cents == 100_000
     assert account.daily_credits_credited == 0
 
+    monkeypatch.setattr("app.services.wallet.utcnow", lambda: approval_at + timedelta(hours=24))
     withdrawal = request_withdrawal(
-        user=user,
-        amount_cents=4_950,
+        user=user, bucket="spot",
+        amount_cents=5_000,
         network="bsc",
         destination_address="0x" + "cd" * 20,
     )
-    assert withdrawal.amount_cents == 5_000  # $49.50 net + $0.50 fee.
+    assert withdrawal.amount_cents == 5_000  # $50.00 reserved, $49.00 net and $1.00 fee.
     assert withdrawal.investment_id is None
     assert wallet_totals(user)["available_cents"] == 0
     assert wallet_totals(user)["pending_cents"] == 5_000
@@ -159,20 +160,26 @@ def test_withdrawal_cannot_spend_invested_principal(app, monkeypatch):
 def test_withdrawal_can_use_all_available_earnings_not_half_month_limit(app, eligible_account):
     user = eligible_account
     before = wallet_totals(user)["available_cents"]
-    # With $130 available, the max net request is $128.71 after the 1% fee.
+    # With $130 available, the max net request is $130 gross, with a $2.60 fee and $127.40 net.
     request = request_withdrawal(
-        user=user, amount_cents=12_871,
+        user=user, amount_cents=13_000,
         network="bsc", destination_address="0x" + "cd" * 20,
     )
     assert request.amount_cents == 13_000
-    assert request.details["requested_net_cents"] == 12_871
-    assert request.details["service_fee_cents"] == 129
+    assert request.details["requested_net_cents"] == 12_740
+    assert request.details["service_fee_cents"] == 260
     assert wallet_totals(user)["available_cents"] == 0
     assert wallet_totals(user)["pending_cents"] == 13_000
 
+    with pytest.raises(ServiceError, match="Minimum amount is"):
+        request_withdrawal(
+            user=user, amount_cents=1_499,
+            network="bsc", destination_address="0x" + "cd" * 20,
+        )
+
     with pytest.raises(ServiceError, match="exceeds available earnings"):
         request_withdrawal(
-            user=user, amount_cents=1,
+            user=user, amount_cents=1_500,
             network="bsc", destination_address="0x" + "cd" * 20,
         )
 
@@ -183,13 +190,13 @@ def test_withdrawals_are_only_available_on_the_10th_and_25th(app, eligible_accou
         monkeypatch.setattr("app.services.wallet.utc_today", lambda value=blocked_day: value)
         with pytest.raises(ServiceError, match="10th and 25th"):
             request_withdrawal(
-                user=user, amount_cents=1_000,
+                user=user, amount_cents=1_500,
                 network="bsc", destination_address="0x" + "cd" * 20,
             )
     for open_day in (date(2027, 1, 10), date(2027, 1, 25)):
         monkeypatch.setattr("app.services.wallet.utc_today", lambda value=open_day: value)
         request = request_withdrawal(
-            user=user, amount_cents=1_000,
+            user=user, amount_cents=1_500,
             network="bsc", destination_address="0x" + "cd" * 20,
         )
         demo_reject_withdrawal(user=user, transaction_id=request.id)
@@ -266,33 +273,24 @@ def test_deposit_uses_only_the_configured_receiving_address(app, client):
 
 def test_daily_return_is_credited_after_24_hours_and_dashboard_shows_posted_amount(app, client, monkeypatch):
     from datetime import datetime, timezone
-
-    approval_at = datetime(2027, 1, 5, 9, 0, tzinfo=timezone.utc)
+    approval_at = datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
     monkeypatch.setattr("app.services.wallet.utcnow", lambda: approval_at)
     user = make_user(email="daily-wallet-growth@example.com")
     deposit = fund_wallet(user, 100_000)
     account = db.session.get(Investment, deposit.investment_id)
-
-    before_due = approval_at + timedelta(hours=23, minutes=59, seconds=59)
-    progress = payout_accrual_for_investment(account, as_of=before_due)
-    assert progress["accrued_cents"] == 0
-    assert credit_due_returns(user_id=user.id, as_of=before_due).credited_count == 0
-    assert wallet_totals(user)["available_cents"] == 5_000  # 5% bonus only
-
     due_at = approval_at + timedelta(hours=24)
-    monkeypatch.setattr("app.services.investments.utcnow", lambda: due_at)
-    result = credit_due_returns(user_id=user.id, as_of=due_at)
-    expected_daily = daily_return_amount_cents(12_381, date(2027, 1, 5))
-    assert expected_daily == 400  # January's first 12 earning days receive the remainder cents.
-    assert result.credited_count == 1
-    assert result.credited_cents == expected_daily
-    assert wallet_totals(user)["available_cents"] == 5_000 + expected_daily
     assert credit_due_returns(user_id=user.id, as_of=due_at).credited_count == 0
-
-    monkeypatch.setattr("app.services.investments.utcnow", lambda: due_at)
+    assert payout_accrual_for_investment(account, as_of=due_at)["accrued_cents"] == 400
+    assert wallet_totals(user)["available_cents"] == 5_000
+    settlement = datetime(2027, 1, 10, 9, tzinfo=timezone.utc)
+    result = credit_due_returns(user_id=user.id, as_of=settlement)
+    assert result.credited_count == 1
+    assert result.credited_cents == 2_000
+    assert wallet_totals(user)["available_cents"] == 7_000
+    assert credit_due_returns(user_id=user.id, as_of=settlement).credited_count == 0
+    monkeypatch.setattr("app.services.investments.utcnow", lambda: settlement)
     login(client, user.email)
-    dashboard = client.get("/dashboard")
-    assert dashboard.status_code == 200
-    assert b"Daily return credited today" in dashboard.data
-    assert b"Daily returns are credited after each completed 24-hour period" in dashboard.data
-    assert b"$4.00" in dashboard.data
+    response = client.get("/dashboard")
+    assert response.status_code == 200
+    assert b"Settled investment returns" in response.data
+    assert b"$20.00" in response.data

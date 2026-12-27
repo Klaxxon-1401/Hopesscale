@@ -64,7 +64,14 @@
         {% for transaction in transactions %}
         <tr>
           <td class="cell-date">{{ transaction.created_at|date("%b %d, %Y") }}<small>{{ transaction.created_at|date("%H:%M") }} UTC</small></td>
-          <td class="cell-description">{{ transaction.description }}</td>
+          <td class="cell-description">
+            {% if transaction.kind == "withdrawal" %}
+              {{ transaction.withdrawal_label }}
+              {% if transaction.details.get("requested_net_cents") is not none %}
+                <small>Net {{ transaction.details.requested_net_cents|money }} · fee {{ transaction.details.get("service_fee_cents", 0)|money }}</small>
+              {% endif %}
+            {% else %}{{ transaction.description }}{% endif %}
+          </td>
           <td>{{ kinds.get(transaction.kind, transaction.kind) }}</td>
           <td>
             <span class="status-badge status-{{ transaction.status }}"><span></span>{{ statuses.get(transaction.status, transaction.status|capitalize) }}</span>

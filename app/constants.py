@@ -64,10 +64,10 @@ PLAN_CHOICES = [(plan.code, plan.name) for plan in PLANS.values()]
 # --------------------------------------------------------------------------
 # Deposit and withdrawal economics
 # --------------------------------------------------------------------------
-WITHDRAWAL_FEE_BPS = 100
+WITHDRAWAL_FEE_BPS = 200
 ACCOUNT_DEPOSIT_CENTS = 50_000
 ACCOUNT_DEPOSIT_ERROR = "Each new account requires a minimum deposit of $500."
-# The 10th and 25th are withdrawal-request windows only. Returns are credited daily.
+# The 10th and 25th are UTC settlement and withdrawal-request dates.
 WITHDRAWAL_REQUEST_DAYS = (10, 25)
 
 
@@ -115,9 +115,9 @@ TIERS: dict[str, AccountTier] = {
             "Minimum deposit of $500. A 5% one-time deposit bonus "
             "applies to the verified deposit. The monthly return is "
             "calculated at 12.381% of actual principal, divided by the "
-            "calendar month's actual number of days, and credited daily "
-            "after each completed 24-hour period for 15 months. "
-            "Withdrawal requests are available only on the 10th and 25th (UTC)."),
+            "calendar month's actual number of days, and accrued daily "
+            "after each completed 24-hour period for 15 months. Returns settle on the 10th and 25th UTC. "
+            "Spot bonuses are separately withdrawable after 24 hours. Combined returns and referrals are withdrawable on the 10th and 25th (UTC)."),
         ),
 }
 TIER_CHOICES = [(tier.code, tier.name) for tier in TIERS.values()]

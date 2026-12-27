@@ -26,6 +26,7 @@ portfolio_bp = Blueprint("portfolio", __name__, url_prefix="/portfolio")
 
 def _portfolio_context(form: InvestmentForm) -> dict:
     summary = portfolio_summary(g.user)
+    eligible_earnings = eligible_earnings_summary(g.user)
     schedules = {
         investment.id: investment_schedule(investment, include_paid=False)[:4]
         for investment in summary["active"]
@@ -38,6 +39,8 @@ def _portfolio_context(form: InvestmentForm) -> dict:
         investment_id: len(items)
         for investment_id, items in complete_schedules.items()
     }
+    paid_counts = {investment_id: sum(item.paid for item in items)
+                   for investment_id, items in complete_schedules.items()}
     schedule_totals = {
         investment_id: sum(item.amount_cents for item in items)
         for investment_id, items in complete_schedules.items()
@@ -46,11 +49,17 @@ def _portfolio_context(form: InvestmentForm) -> dict:
         "summary": summary,
         "schedules": schedules,
         "schedule_counts": schedule_counts,
+        "paid_counts": paid_counts,
         "schedule_totals": schedule_totals,
         "form": form,
         "totals": wallet_totals(g.user),
         "referral_earnings_cents": total_referral_earnings(g.user),
-        "eligible_earnings": eligible_earnings_summary(g.user),
+        "eligible_earnings": eligible_earnings,
+        "cumulative_earnings_cents": (
+            eligible_earnings["spot_bonus_cents"]
+            + eligible_earnings["daily_return_earned_cents"]
+            + eligible_earnings["referral_commission_cents"]
+        ),
         "active_page": "portfolio",
     }
 

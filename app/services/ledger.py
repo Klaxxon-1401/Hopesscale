@@ -29,6 +29,7 @@ def get_wallet_for_update(*, user_id: uuid.UUID, tenant_id: uuid.UUID) -> Wallet
         select(Wallet)
         .where(Wallet.user_id == user_id, Wallet.tenant_id == tenant_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if wallet is None:
         raise ServiceError("Wallet not found.", code="wallet_missing")

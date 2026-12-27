@@ -8,7 +8,7 @@
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Accounts / {{ summary.active_count }} active</span>
     <h1>Your accounts,<br><em>all in one place.</em></h1>
-    <p>Each verified deposit opens a separate account with daily return credits after every completed 24-hour period.</p>
+    <p>Each verified deposit opens an account. Returns accrue daily and settle on the 10th and 25th UTC.</p>
   </div>
   <div class="page-actions">
     <a class="button button-secondary" href="{{ url_for('activity.index') }}">{{ icon("activity", 16) }} Activity</a>
@@ -23,21 +23,30 @@
     <small>{{ summary.active_count }} active position{{ "s" if summary.active_count != 1 }}</small>
   </div>
   <div class="mini-stat">
-    <span>Net eligible earnings</span>
-    <strong>{{ eligible_earnings.net_earnings_cents|money }}</strong>
-    <small class="positive-text">After completed withdrawals</small>
+    <span>Cumulative earnings</span>
+    <strong>{{ cumulative_earnings_cents|money }}</strong>
+    <small class="positive-text">Total recorded earnings before withdrawals</small>
   </div>
   <div class="mini-stat">
-    <span>Daily returns credited</span>
+    <span>Settled investment returns</span>
     <strong>{{ eligible_earnings.daily_return_earned_cents|money }}</strong>
-    <small>Cumulative daily credits posted</small>
+    <small>Cumulative returns posted to your wallet</small>
   </div>
   <div class="mini-stat">
-    <span>Spot bonus + referral credits</span>
-    <strong>{{ (eligible_earnings.spot_bonus_cents + eligible_earnings.referral_commission_cents)|money }}</strong>
-    <small>Posted eligible credits across bonus and five levels</small>
+    <span>Spot bonus earned</span>
+    <strong>{{ eligible_earnings.spot_bonus_cents|money }}</strong>
+    <small>{{ eligible_earnings.spot_available_cents|money }} available after 24 hours</small>
   </div>
 </div>
+
+<p class="panel-note">Wallet cash {{ totals.available_cents|money }} · Withdrawal reserved {{ totals.pending_cents|money }}.</p>
+<p class="panel-note">Unsettled investment accruals {{ summary.unsettled_return_cents|money }}. These become wallet funds on settlement.</p>
+
+<p class="panel-note">Scheduled returns and referral balance
+  {{ eligible_earnings.scheduled_available_cents|money }}. Request at least $15 on the
+  10th or 25th UTC. Spot bonuses are withdrawn separately after 24 hours.
+  Currently withdrawable {{ eligible_earnings.requestable_cents|money }} across both withdrawal types.
+  <a href="{{ url_for('wallet.index') }}#withdraw">Open withdrawal forms</a>.</p>
 
 <div class="portfolio-layout">
   <div class="portfolio-main">
@@ -71,24 +80,27 @@
             <div><span>Ends</span><strong>{{ investment.matures_on|date("%b %Y") }}</strong></div>
           </div>
 
-          {% set paid_count = investment.daily_credits_credited if investment.monthly_return_base_cents is not none else investment.months_credited %}
-          {% set payment_count = schedule_counts[investment.id] if investment.monthly_return_base_cents is not none else investment.term_months %}
+          {% if investment.return_reconciliation_state != 'ready' %}
+          <p class="panel-note">Return terms or historical payments require review before automatic settlement.</p>
+          {% endif %}
+          {% set paid_count = paid_counts[investment.id] %}
+          {% set payment_count = schedule_counts[investment.id] %}
           <div class="position-progress">
             <div class="position-progress-head">
-              <span>{{ paid_count }} of {{ payment_count }} {% if investment.monthly_return_base_cents is not none %}daily credits{% else %}monthly returns{% endif %} posted</span>
-              <span>{{ ((paid_count / payment_count) * 100)|round|int }}%</span>
+              <span>{{ paid_count }} of {{ payment_count }} daily periods settled</span>
+              <span>{{ ((paid_count / payment_count) * 100)|round|int if payment_count else 0 }}%</span>
             </div>
-            <progress max="{{ payment_count }}" value="{{ paid_count }}">Daily credits added</progress>
+            <progress max="{{ payment_count or 1 }}" value="{{ paid_count }}">Daily periods settled</progress>
           </div>
 
           {% if investment.status == "active" %}
           <div class="position-schedule">
-            <div class="position-schedule-head"><span>Upcoming daily credits</span><span>{% if investment.monthly_return_base_cents is not none %}After each 24-hour period{% else %}Original rate · {{ investment.monthly_rate_percent }}{% endif %}</span></div>
+            <div class="position-schedule-head"><span>Upcoming daily accruals</span><span>Settlement on the 10th and 25th UTC</span></div>
             {% for item in schedules[investment.id] %}
               <div class="position-schedule-row">
                 <span class="schedule-dot"></span>
                 <span>{{ item.due_on|date("%b %d, %Y") }}</span>
-                <span>{% if investment.monthly_return_base_cents is not none %}Daily credit {{ item.installment_number }}{% else %}Month {{ item.month_number }} / {{ investment.term_months }}{% endif %}</span>
+                <span>Daily period {{ item.installment_number }}</span>
                 <strong>+{{ item.amount_cents|money }}</strong>
               </div>
             {% else %}
@@ -99,14 +111,14 @@
           {% else %}
           <div class="position-complete">
             <span>{{ icon("check", 16) }}</span>
-            <p>All {{ payment_count }} {% if investment.monthly_return_base_cents is not none %}daily credits{% else %}scheduled returns{% endif %} are posted. Total credits: <strong>{{ schedule_totals[investment.id]|money }}</strong>.</p>
+            <p>{{ paid_count }} of {{ payment_count }} daily periods settled. Projected total: <strong>{{ schedule_totals[investment.id]|money }}</strong>.</p>
           </div>
           {% endif %}
         </article>
         {% endfor %}
       </div>
       {% else %}
-        {{ empty_state("No accounts yet", "Make a deposit. Once an admin verifies it, the deposit opens a separate account with daily return credits after each completed 24-hour period.", "Make a deposit", url_for('wallet.index'), "layers") }}
+        {{ empty_state("No accounts yet", "Make a deposit. Once an admin verifies it, the deposit opens a separate account with daily accruals settled on the 10th and 25th UTC.", "Make a deposit", url_for('wallet.index'), "layers") }}
       {% endif %}
     </section>
   </div>
@@ -126,7 +138,7 @@
         <strong>Minimum deposit: $500</strong>
         <small>
           Each verified deposit of $500 or more opens an account.
-          The 5% bonus is credited at approval. The 12.381% monthly return is divided by actual calendar days and credited daily after 24 hours.
+          The 5% bonus is credited at approval. The 12.381% monthly reference is divided by actual calendar days; daily earnings settle on the 10th and 25th UTC.
         </small>
       </div>
       <a class="button button-primary button-full" href="{{ url_for('wallet.index') }}#deposit">{{ icon("plus", 15) }} Make a deposit</a>
@@ -134,7 +146,7 @@
     {% else %}
     <section class="panel ticket-panel" id="invest-form">
       <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Legacy position</span><h2>Position details</h2></div></div>
-      <div class="ticket-balance"><span>Available balance</span><strong>{{ totals.available_cents|money }}</strong></div>
+      <div class="ticket-balance"><span>Wallet cash</span><strong>{{ totals.available_cents|money }}</strong></div>
       <form method="post" action="{{ url_for('portfolio.invest') }}" class="auth-form ticket-form" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="amount-field"><label class="field-label" for="{{ form.amount.id }}">Amount (USD)</label><div class="amount-input-wrap"><span>$</span>{{ form.amount(class="field-input", placeholder="1,000.00", inputmode="decimal") }}</div>{% for error in form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}</div>

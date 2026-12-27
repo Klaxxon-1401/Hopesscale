@@ -14,10 +14,30 @@ from app.services.auth import register_user
 DEFAULT_PASSWORD = "CorrectHorse!2026"
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--run-postgres-concurrency", action="store_true", default=False,
+        help="Enable the isolated local PostgreSQL concurrency suite.",
+    )
+    parser.addoption(
+        "--reuse-postgres-concurrency", action="store_true", default=False,
+        help="Reuse the verified schema left by a previous local concurrency run.",
+    )
+    parser.addoption(
+        "--postgres-settlement-database", action="store_true", default=False,
+        help="Use the separate local settlement test database.",
+    )
+    parser.addoption(
+        "--postgres-phase2g-database", action="store_true", default=False,
+        help="Use the pre-initialized local Phase 2G test database.",
+    )
+
+
 @pytest.fixture()
 def app():
     application = create_app("testing")
     application.config.update(
+        ALLOW_TEST_RETURN_CUTOFFS=True,
         WTF_CSRF_ENABLED=False,
         RATELIMIT_ENABLED=False,
         DEMO_MODE=True,

@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import uuid
 
-from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
-from sqlalchemy import delete, func, or_, select
+from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..constants import TIERS
 from ..extensions import db
 from ..forms import AdminUserForm
 from ..models import (
-    DepositReferralCommission,
+    AdminFeeWallet,
     Investment,
-    Referral,
-    ReferralCommission,
     Transaction,
     User,
     Wallet,
@@ -182,6 +180,7 @@ def finance():
         pending_deposit_cents=pending_deposit_cents,
         pending_withdrawal_count=len(pending_withdrawals),
         withdrawal_net_cents=withdrawal_net_cents,
+        admin_fee_balance_cents=int(db.session.scalar(select(func.coalesce(func.sum(AdminFeeWallet.balance_cents), 0))) or 0),
         payout_runs=payout_runs,
         upcoming_account_payout_cents=sum(row["amount_cents"] for row in payout_runs),
     )
@@ -369,66 +368,58 @@ def users():
     )
 
 
+def _lock_account_management(user_id):
+    """Serialize account changes involving administrators."""
+    admins = db.session.scalars(
+        select(User).where(User.role == "admin").order_by(User.id).with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    user = db.session.scalar(
+        select(User).where(User.id == user_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return user, sum(admin.status == "active" for admin in admins)
+
+
 @admin_bp.post("/users/<uuid:user_id>/delete")
+@admin_bp.post("/users/<uuid:user_id>/deactivate")
 @admin_required
 def delete_user(user_id: uuid.UUID):
-    """Permanently remove a user's profile and its directly owned records."""
-    user = db.session.get(User, user_id)
-    if user is None:
-        flash("User not found.", "error")
-        return redirect(url_for("admin.users"))
-
-    if user.role == "admin" and user.status == "active":
-        active_admins = db.session.scalar(
-            select(func.count(User.id)).where(
-                User.role == "admin", User.status == "active"
-            )
-        ) or 0
-        if active_admins <= 1:
-            flash("The last active administrator cannot be deleted.", "error")
-            return redirect(url_for("admin.users"))
-
-    user_id = user.id
-    user_name = user.full_name
-    transaction_ids = select(Transaction.id).where(Transaction.user_id == user_id)
-    investment_ids = select(Investment.id).where(Investment.user_id == user_id)
+    """Deactivate a member without removing any account or financial records."""
     try:
-        db.session.execute(
-            delete(ReferralCommission).where(
-                or_(
-                    ReferralCommission.beneficiary_id == user_id,
-                    ReferralCommission.source_user_id == user_id,
-                    ReferralCommission.investment_id.in_(investment_ids),
-                    ReferralCommission.transaction_id.in_(transaction_ids),
-                )
-            )
-        )
-        db.session.execute(
-            delete(DepositReferralCommission).where(
-                or_(
-                    DepositReferralCommission.beneficiary_id == user_id,
-                    DepositReferralCommission.source_user_id == user_id,
-                    DepositReferralCommission.deposit_id.in_(transaction_ids),
-                    DepositReferralCommission.transaction_id.in_(transaction_ids),
-                )
-            )
-        )
-        db.session.execute(
-            delete(Referral).where(
-                or_(Referral.referrer_id == user_id, Referral.referred_user_id == user_id)
-            )
-        )
-        db.session.execute(delete(Investment).where(Investment.user_id == user_id))
-        db.session.execute(delete(Transaction).where(Transaction.user_id == user_id))
-        db.session.delete(user)
-        db.session.commit()
-    except Exception:
+        user, _ = _lock_account_management(user_id)
+        if user is None:
+            flash("User not found.", "error")
+        elif user.role == "admin":
+            flash("Administrator accounts cannot be deactivated here.", "error")
+        elif user.status == "suspended":
+            flash("This account is already deactivated.", "info")
+        else:
+            user.status = "suspended"
+            db.session.commit()
+            flash(f"Deactivated {user.full_name}. Financial records are preserved.", "success")
+    finally:
+        # Release locks for requests that made no change as well.
         db.session.rollback()
-        current_app.logger.exception("admin_user_delete_failed user_id=%s", user_id)
-        flash("The user could not be deleted because related records could not be removed.", "error")
-        return redirect(url_for("admin.users"))
+    return redirect(url_for("admin.users"))
 
-    flash(f"Deleted {user_name} and their account records.", "success")
+
+@admin_bp.post("/users/<uuid:user_id>/reactivate")
+@admin_required
+def reactivate_user(user_id: uuid.UUID):
+    """Restore an account's active status while retaining its history."""
+    try:
+        user, _ = _lock_account_management(user_id)
+        if user is None:
+            flash("User not found.", "error")
+        elif user.status == "active":
+            flash("This account is already active.", "info")
+        else:
+            user.status = "active"
+            db.session.commit()
+            flash(f"Reactivated {user.full_name}.", "success")
+    finally:
+        db.session.rollback()
     return redirect(url_for("admin.users"))
 
 
@@ -443,6 +434,11 @@ def edit_user(user_id: uuid.UUID):
 
     form = AdminUserForm(obj=user)
     if form.validate_on_submit():
+        user, active_admins = _lock_account_management(user_id)
+        if user is None:
+            db.session.rollback()
+            flash("User not found.", "error")
+            return redirect(url_for("admin.users"))
         email = normalize_email(form.email.data)
         referral_code = normalize_referral_code(form.referral_code.data)
         email_taken = db.session.scalar(
@@ -457,9 +453,6 @@ def edit_user(user_id: uuid.UUID):
         if code_taken:
             form.referral_code.errors.append("That referral code is already in use.")
 
-        active_admins = db.session.scalar(
-            select(func.count(User.id)).where(User.role == "admin", User.status == "active")
-        ) or 0
         removes_active_admin = (
             user.role == "admin"
             and user.status == "active"
@@ -467,8 +460,10 @@ def edit_user(user_id: uuid.UUID):
         )
         if removes_active_admin and active_admins <= 1:
             form.role.errors.append("Keep at least one active administrator on the platform.")
+        if user.role == "admin" and form.status.data == "suspended":
+            form.status.errors.append("Administrator accounts cannot be suspended.")
 
-        if not form.email.errors and not form.referral_code.errors and not form.role.errors:
+        if not form.email.errors and not form.referral_code.errors and not form.role.errors and not form.status.errors:
             user.full_name = form.full_name.data
             user.email = email
             user.role = form.role.data
@@ -485,6 +480,8 @@ def edit_user(user_id: uuid.UUID):
             else:
                 flash(f"Updated account details for {user.full_name}.", "success")
                 return redirect(url_for("admin.users"))
+        else:
+            db.session.rollback()
 
     referral = get_referral_overview(user)
     payout_forecast = build_payout_forecast(user=user)
@@ -492,8 +489,12 @@ def edit_user(user_id: uuid.UUID):
         select(Investment).where(
             Investment.user_id == user.id,
             Investment.tenant_id == user.tenant_id,
-            Investment.source_deposit_id.is_not(None),
         ).order_by(Investment.created_at.desc())
+    ).all())
+    financial_history = list(db.session.scalars(
+        select(Transaction).where(
+            Transaction.user_id == user.id, Transaction.tenant_id == user.tenant_id,
+        ).order_by(Transaction.created_at.desc(), Transaction.id)
     ).all())
     completed_withdrawals = list(db.session.scalars(
         select(Transaction).where(
@@ -530,6 +531,7 @@ def edit_user(user_id: uuid.UUID):
         user=user,
         referral=referral,
         tier_accounts=tier_accounts,
+        financial_history=financial_history,
         completed_withdrawals=completed_withdrawals,
         pending_withdrawal_requests=pending_withdrawal_requests,
         upcoming_payments=upcoming_payments,

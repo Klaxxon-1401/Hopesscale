@@ -82,7 +82,7 @@
     </div>
     <p class="payout-forecast-note">
       Completed withdrawals have been marked paid. Pending withdrawal requests still need review and payment.
-      {{ tiers[user.tier_code].name }} calculates a monthly return of 12.381% of actual account principal for {{ tiers[user.tier_code].term_months }} months. Each month's amount is divided by the actual calendar days and credited after each completed 24-hour period. Verified deposits receive a {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus immediately. Withdrawal requests are allowed only on the 10th and 25th (UTC).
+      {{ tiers[user.tier_code].name }} calculates a monthly return of 12.381% of actual account principal for {{ tiers[user.tier_code].term_months }} months. Each month's amount is divided by the actual calendar days and credited after each completed 24-hour period. The {{ tiers[user.tier_code].spot_bonus_bps / 100 }}% spot bonus is available for separate withdrawal after 24 hours. Combined returns and referrals can be withdrawn on the 10th and 25th (UTC), with a $15 minimum.
       Affiliate commissions are credited when an affiliate's deposit is verified, at this user's tier rates:
       {% for level in referral.by_level %}L{{ level.level }} {{ level.rate_percent }}{% if not loop.last %} · {% endif %}{% endfor %}.
     </p>
@@ -95,7 +95,7 @@
           <thead><tr><th>Account ID</th><th>Deposit</th><th>Tier</th><th>Amount</th><th>Monthly return</th><th>Next daily credit</th><th>Status</th></tr></thead>
           <tbody>{% for account in tier_accounts %}<tr>
             <td><code class="member-id-admin">{{ account.account_code }}</code></td>
-            <td>{{ account.source_deposit.reference }}</td>
+            <td>{{ account.source_deposit.reference if account.source_deposit else "—" }}</td>
             <td>{{ account.display_plan_name }}</td>
             <td class="cell-amount">{{ account.principal_cents|money }}</td>
             <td class="cell-amount">{{ account.monthly_return_cents|money }}</td>
@@ -108,11 +108,27 @@
     </div>
 
     <div class="admin-payout-table-section">
+      <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Retained records</span><h3>Financial history</h3></div><span class="panel-count">{{ financial_history|length }}</span></div>
+      {% if financial_history %}
+      <div class="table-wrap payout-forecast-table-wrap">
+        <table class="data-table payout-forecast-table">
+          <thead><tr><th>Date</th><th>Reference</th><th>Type</th><th>Direction</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody>{% for entry in financial_history %}<tr>
+            <td>{{ entry.created_at|datetime }}</td><td>{{ entry.reference }}</td>
+            <td>{{ entry.kind|capitalize }}</td><td>{{ entry.direction|capitalize }}</td>
+            <td>{{ entry.amount_cents|money }}</td><td>{{ entry.status|capitalize }}</td>
+          </tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}<p class="admin-payout-empty">No financial transactions recorded.</p>{% endif %}
+    </div>
+
+    <div class="admin-payout-table-section">
       <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Paid</span><h3>Completed withdrawals</h3></div><span class="panel-count">{{ completed_withdrawals|length }}</span></div>
       {% if completed_withdrawals %}
       <div class="table-wrap payout-forecast-table-wrap">
         <table class="data-table payout-forecast-table">
-          <thead><tr><th>Date paid</th><th>Reference</th><th>External reference</th><th>Net sent</th><th>1% fee</th><th>Wallet debit</th><th>Status</th></tr></thead>
+          <thead><tr><th>Date paid</th><th>Reference</th><th>External reference</th><th>Net sent</th><th>Fee</th><th>Wallet debit</th><th>Status</th></tr></thead>
           <tbody>
             {% for payment in completed_withdrawals %}
             <tr>
@@ -136,7 +152,7 @@
       {% if pending_withdrawal_requests %}
       <div class="table-wrap payout-forecast-table-wrap">
         <table class="data-table payout-forecast-table">
-          <thead><tr><th>Requested</th><th>Reference</th><th>Net payout</th><th>1% fee</th><th>Total reserved</th><th>Status</th></tr></thead>
+          <thead><tr><th>Requested</th><th>Reference</th><th>Net payout</th><th>Fee</th><th>Total reserved</th><th>Status</th></tr></thead>
           <tbody>
             {% for payment in pending_withdrawal_requests %}
             <tr>
@@ -174,7 +190,7 @@
       {% else %}<p class="admin-payout-empty">No future daily credits.</p>{% endif %}
     </div>
     <p class="payout-forecast-disclaimer">
-      Daily return credits are eligible only after each completed 24-hour period. The 10th and 25th (UTC) are withdrawal-request dates only. Pending withdrawals still require administrator review.
+      Daily return credits are eligible only after each completed 24-hour period. Combined returns and referrals are withdrawable on the 10th and 25th (UTC). Spot bonuses unlock after 24 hours. Pending withdrawals still require administrator review.
     </p>
   </section>
 </div>

@@ -15,7 +15,7 @@
         deposit of $500 or more receives a 5% one-time bonus and opens an account.
         The 12.381% monthly return is divided by the actual calendar-month days
         and credited daily after each completed 24-hour period for 15 months.
-        Members may request withdrawals only on the 10th and 25th (UTC); the 1% service fee applies.
+        Spot bonuses can be withdrawn after 24 hours. Combined returns and referrals are available on the 10th and 25th (UTC), with a $15 minimum. The 2% fee applies.
       </p>
     </div>
     <div class="page-actions">
@@ -242,7 +242,7 @@
         <tbody>
           {% for tx in pending_withdrawals %}
           <tr>
-            <td><span class="reference">{{ tx.reference }}</span></td>
+            <td><span class="reference">{{ tx.reference }}</span><br><small>{{ tx.withdrawal_label }}</small></td>
             <td>
               <a class="user-link" href="mailto:{{ tx.user.email }}">{{ tx.user.full_name }}</a>
               <br><small class="admin-table-detail">{{ tx.user.email }}</small>

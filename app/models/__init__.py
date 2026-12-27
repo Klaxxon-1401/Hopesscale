@@ -2,16 +2,22 @@
 
 from .base import Base, utcnow
 from .investment import Investment
+from .investment_return import InvestmentReturnAccrual, InvestmentReturnSettlement
 from .referral import DepositReferralCommission, Referral, ReferralCommission
 from .tenant import Tenant
 from .transaction import Transaction
 from .user import User
 from .wallet import Wallet
+from .service_fee import AdminFeeWallet, AdminFeeCredit
 
 __all__ = [
+    "AdminFeeWallet",
+    "AdminFeeCredit",
     "Base",
     "DepositReferralCommission",
     "Investment",
+    "InvestmentReturnAccrual",
+    "InvestmentReturnSettlement",
     "Referral",
     "ReferralCommission",
     "Tenant",

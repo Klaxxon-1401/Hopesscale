@@ -94,6 +94,16 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     principal_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
     monthly_rate_bps: Mapped[int] = mapped_column(Integer, nullable=False)
     monthly_return_base_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Existing positions require an explicit historical reconciliation before
+    # entering the new settlement processor.
+    return_policy_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    return_reconciliation_state: Mapped[str] = mapped_column(
+        String(16), default="review", server_default="review", nullable=False,
+    )
+    return_reconciliation_reference: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    accrued_periods: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False,
+    )
     term_months: Mapped[int] = mapped_column(Integer, nullable=False)
     months_credited: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # The existing database column name is retained for compatibility, but
@@ -134,7 +144,7 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         return tier.payout_days if tier else (10, 20)
 
     @property
-    def monthly_return_cents(self) -> int:
+    def monthly_return_cents(self) -> int | None:
         # Rounded half-up to the nearest cent. Using integer cents avoids
         # floating point drift across many small monthly postings.
         if self.monthly_return_base_cents is not None:
@@ -143,7 +153,9 @@ class Investment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
                 self.principal_cents * self.monthly_return_base_cents
                 + base_principal_cents // 2
             ) // base_principal_cents
-        return (self.principal_cents * self.monthly_rate_bps + 5_000) // 10_000
+        # Missing approved base terms require review. Never infer a new base
+        # from the historical rate for automatic payment.
+        return None
 
     @property
     def monthly_rate_percent(self) -> str:

@@ -10,7 +10,7 @@
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Wallet / USD</span>
     <h1>Your <em>wallet</em></h1>
-    <p>Each verified deposit opens a new {{ account_tier.name }} account. It earns a {{ account_tier.spot_bonus_bps / 100 }}% spot bonus and a monthly return credited in daily 24-hour periods. Withdrawals are available only on the 10th and 25th, with the existing 1% service fee.</p>
+    <p>Each verified deposit opens a new {{ account_tier.name }} account. It earns a {{ account_tier.spot_bonus_bps / 100 }}% spot bonus and daily returns settled on the 10th and 25th UTC. Withdraw spot bonuses after 24 hours or combined returns and referrals on the 10th and 25th UTC. A 2% service fee applies.</p>
   </div>
   <div class="page-actions">
     <a class="button button-secondary" href="#deposit">{{ icon("download", 16) }} Deposit</a>
@@ -26,9 +26,9 @@
   </div>
 
   <div class="mini-stat">
-    <span>Available to Withdraw</span>
+    <span>Wallet cash</span>
     <strong>{{ totals.available_cents|money }}</strong>
-    <small>Eligible earnings available for withdrawal</small>
+    <small>Requestable now {{ available_earnings_cents|money }} across eligible withdrawals</small>
   </div>
 
   <div class="mini-stat">
@@ -66,8 +66,7 @@
       <p class="panel-note">
         The 5% spot bonus is credited when the deposit is approved. The 12.381%
         monthly return is divided by the actual number of days in each calendar
-        month and credited once per completed 24-hour period. The first daily
-        return is not credited immediately at approval.
+        month. Completed daily periods accumulate and settle on the 10th and 25th UTC.
       </p>
       <form class="auth-form deposit-form" method="post" action="{{ url_for('wallet.deposit') }}" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -115,52 +114,34 @@
 
     <section class="panel" id="withdraw">
       <div class="panel-head">
-        <div>
-          <span class="panel-eyebrow">Take funds out</span>
-          <h2>Request a withdrawal</h2>
-        </div>
-        <span class="chip chip-muted">{{ icon("lock", 13) }} Funds reserved on submit</span>
+        <div><span class="panel-eyebrow">Stage 1</span><h2>Spot bonus withdrawal</h2></div>
       </div>
+      <p class="panel-note">The 5% deposit bonus becomes available 24 hours after each deposit is approved. Withdraw it separately on any day. The 2% service fee is deducted from the amount requested.</p>
+      <p class="panel-note"><strong>Available spot bonus {{ eligible_earnings.spot_available_cents|money }}</strong> · {{ eligible_earnings.spot_locked_cents|money }} awaiting the 24-hour period</p>
+      <form class="auth-form withdrawal-form" method="post" action="{{ url_for('wallet.withdraw_spot') }}" novalidate>
+        {{ spot_form.hidden_tag() }}
+        {{ field(spot_form.amount, label="Spot bonus withdrawal (USD)", hint="The 2% fee is deducted from this amount.") }}
+        {{ field(spot_form.network, label="Network") }}
+        {{ field(spot_form.destination_address, label="Destination wallet address", autocomplete="off") }}
+        {{ field(spot_form.acknowledge) }}
+        <button class="button button-primary button-full" type="submit" {% if not eligible_earnings.spot_available_cents %}disabled{% endif %}>Request spot bonus withdrawal</button>
+      </form>
+    </section>
 
+    <section class="panel" id="withdraw-scheduled">
+      <div class="panel-head">
+        <div><span class="panel-eyebrow">Stage 2</span><h2>Returns and referral withdrawal</h2></div>
+      </div>
+      <p class="panel-note"><strong>{{ "Requests open today" if withdrawal_open else "Requests closed today" }}</strong> · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).</p>
+      <p class="panel-note">Settled investment returns and five-level referral commissions may be withdrawn on the 10th and 25th (UTC). Minimum request $15. The 2% fee is deducted from the requested amount. Deposit principal is excluded.</p>
+      <p class="panel-note"><strong>Scheduled returns and commissions balance {{ eligible_earnings.scheduled_available_cents|money }}</strong> · Requestable now {{ eligible_earnings.scheduled_requestable_cents|money }}</p>
       <form class="auth-form withdrawal-form" method="post" action="{{ url_for('wallet.withdraw') }}" novalidate>
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <p class="panel-note">
-          <strong>{{ "Requests open today" if withdrawal_open else "Requests closed today" }}</strong>
-          · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).
-        </p>
-        <p class="panel-note">
-          Withdrawals may be requested only on the 10th and 25th (UTC) of each month.
-          You may request any amount up to your total available earnings, including
-          credited daily returns, the spot bonus and referral commissions. Invested
-          deposit principal is not withdrawable. The 1% service fee is included in
-          the amount reserved from your earnings.
-        </p>
-        <div class="withdrawal-progress">
-          <div>
-            <strong>Total available earnings</strong>
-            <span>{{ available_earnings_cents|money }}</span>
-            <small>Currently spendable earnings across all accounts and referral credits.</small>
-            <small><strong>{{ maximum_net_withdrawal_cents|money }}</strong> maximum amount you can receive after the 1% fee.</small>
-          </div>
-        </div>
-        <div class="form-split">
-          <div class="amount-field">
-            <label class="field-label" for="{{ withdrawal_form.amount.id }}">Amount to receive (USD)</label>
-            <div class="amount-input-wrap">
-              <span>$</span>
-              {{ withdrawal_form.amount(class="field-input", inputmode="decimal", max="%.2f"|format(maximum_net_withdrawal_cents / 100), data_amount_input="withdraw") }}
-            </div>
-            {% for error in withdrawal_form.amount.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
-            <p class="field-hint">The 1% fee is added to the amount you request. Maximum currently available: {{ maximum_net_withdrawal_cents|money }}.</p>
-          </div>
-          {{ field(withdrawal_form.network, label="Network") }}
-        </div>
-
-        {{ field(withdrawal_form.destination_address, label="Where to send it", placeholder="0x…", autocomplete="off", hint="Use a receiving address for the network you selected.") }}
-
+        {{ withdrawal_form.hidden_tag() }}
+        {{ field(withdrawal_form.amount, label="Combined withdrawal (USD)", hint="Minimum $15.00. The 2% fee is deducted from this amount.") }}
+        {{ field(withdrawal_form.network, label="Network") }}
+        {{ field(withdrawal_form.destination_address, label="Destination wallet address", autocomplete="off") }}
         {{ field(withdrawal_form.acknowledge) }}
-
-        <button class="button button-primary button-full" type="submit" {% if not withdrawal_open or not has_withdrawable_earnings %}disabled{% endif %}>{{ icon("send", 15) }} Request withdrawal</button>
+        <button class="button button-primary button-full" type="submit" {% if not withdrawal_open or not has_withdrawable_earnings %}disabled{% endif %}>Request returns and commissions</button>
       </form>
     </section>
 
@@ -199,10 +180,10 @@
           <div class="request-main">
             <span class="ledger-icon ledger-icon-withdrawal">{{ icon("send", 18) }}</span>
             <div>
-              <strong>Withdrawal · receive {{ transaction.details.get("requested_net_cents", transaction.amount_cents)|money }}</strong>
+              <strong>{{ transaction.withdrawal_label }} · receive {{ transaction.details.get("requested_net_cents", transaction.amount_cents)|money }}</strong>
               <p>{{ networks.get(transaction.details.network, transaction.details.network) }} → {{ transaction.details.destination_address|mask_address }}</p>
               <p>Total earnings reserved {{ transaction.details.get("earnings_debit_cents", transaction.amount_cents)|money }}</p>
-              <p>1% fee {{ transaction.details.get("service_fee_cents", 0)|money }} · total reserved {{ transaction.amount_cents|money }}</p>
+              <p>Fee {{ transaction.details.get("service_fee_cents", 0)|money }} · total reserved {{ transaction.amount_cents|money }}</p>
               <span class="request-ref">{{ transaction.reference }}</span>
             </div>
           </div>

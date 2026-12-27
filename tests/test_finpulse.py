@@ -57,10 +57,14 @@ def test_verified_deposit_pays_bonus_and_all_five_levels_but_no_immediate_daily_
     assert credit_due_returns(user_id=depositor.id, as_of=before_24h).credited_count == 0
     first_due = approval_at + timedelta(hours=24)
     first = credit_due_returns(user_id=depositor.id, as_of=first_due)
-    assert first.credited_count == 1
+    assert first.credited_count == 0
     expected_first = daily_return_amount_cents(6_191, approval_at.date())
-    assert first.credited_cents == expected_first
-    assert depositor.wallet.available_balance_cents == 2_500 + expected_first
+    assert first.credited_cents == 0
+    assert depositor.wallet.available_balance_cents == 2_500
+    settled = credit_due_returns(user_id=depositor.id, as_of=datetime(2027, 1, 25, 12, tzinfo=UTC))
+    assert settled.credited_count == 1
+    assert settled.credited_cents > expected_first
+    assert depositor.wallet.available_balance_cents == 2_500 + settled.credited_cents
 
 
 def test_calendar_month_daily_returns_sum_to_exact_monthly_amount(app):
@@ -128,4 +132,6 @@ def test_larger_deposit_scales_bonus_and_daily_return(app, monkeypatch):
     assert schedule[0].amount_cents == daily_return_amount_cents(9_286, date(2027, 2, 10))
     assert schedule[1].amount_cents == daily_return_amount_cents(9_286, date(2027, 2, 11))
     assert credit_due_returns(user_id=user.id, as_of=approval_at + timedelta(hours=23)).credited_count == 0
-    assert credit_due_returns(user_id=user.id, as_of=approval_at + timedelta(hours=24)).credited_count == 1
+    assert credit_due_returns(user_id=user.id, as_of=approval_at + timedelta(hours=24)).credited_count == 0
+    assert user.wallet.available_balance_cents == 3_750
+    assert credit_due_returns(user_id=user.id, as_of=datetime(2027, 2, 25, 12, tzinfo=UTC)).credited_count == 1
