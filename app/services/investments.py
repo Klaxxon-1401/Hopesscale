@@ -220,8 +220,6 @@ def create_investment(*, user: User, plan_code: str, amount_cents: int) -> Inves
     term_months = tier.term_months
     if amount_cents < tier.entry_amount_usd_cents:
         raise ServiceError(ACCOUNT_DEPOSIT_ERROR)
-    if amount_cents > 5_000_000_00:  # $5m prototype guard rail
-        raise ServiceError("Amount exceeds the prototype position limit.")
 
     wallet = ledger.get_wallet_for_update(user_id=user.id, tenant_id=user.tenant_id)
     if wallet.available_balance_cents < amount_cents:

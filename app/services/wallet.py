@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
-from ..models import Investment, Transaction, User, Wallet, utcnow
+from ..models import DepositReferralCommission, Investment, Transaction, User, Wallet, utcnow
 from ..constants import (
     ACCOUNT_DEPOSIT_CENTS,
     ACCOUNT_DEPOSIT_ERROR,
@@ -152,59 +152,58 @@ def demo_confirm_deposit(*, user: User, transaction_id: uuid.UUID) -> Transactio
     mutation must live behind provider signature verification and an
     idempotency check against the provider event id.
     """
-    if not demo_mode_enabled():
-        raise ServiceError("Deposit simulation is disabled.", code="demo_disabled")
-
-    request = db.session.scalar(
-        select(Transaction).where(
-            Transaction.id == transaction_id,
-            Transaction.user_id == user.id,
-            Transaction.tenant_id == user.tenant_id,
-            Transaction.kind == "deposit",
-        )
-    )
-    if request is None:
-        raise ServiceError("Deposit request not found.", code="not_found")
-    if request.status != "pending":
-        raise ServiceError("That deposit has already been processed.")
-    _validate_amount(request.amount_cents, kind="deposit")
-
-    wallet = _user_wallet(user)
-    # The provider, not the account owner, is the authority for this state
-    # transition in production. DEMO_MODE makes the shortcut explicit.
-    request.status = "completed"
-    request.settled_at = utcnow()
-    request.details = {
-        **request.details,
-        "confirmed_by": "demo-simulation",
-    }
-    wallet.available_balance_cents += request.amount_cents
-    request.balance_after_cents = wallet.available_balance_cents
-    bonus_bps = _spot_bonus_bps(user)
-    bonus_cents = basis_points(request.amount_cents, bonus_bps)
-    if bonus_cents:
-        ledger.credit(
-            wallet=wallet,
-            amount_cents=bonus_cents,
-            kind="return",
-            description=f"{bonus_bps / 100:g}% spot bonus",
-            details={
-                "credit_type": "deposit_bonus",
-                "deposit_id": str(request.id),
-                "deposit_reference": request.reference,
-                "rate_bps": bonus_bps,
-            },
-            idempotency_key=f"deposit-bonus:{request.id}",
-        )
-    create_account_from_verified_deposit(user=user, deposit=request, wallet=wallet)
-    pay_commissions_for_deposit(user, request)
     try:
+        if not demo_mode_enabled():
+            raise ServiceError("Deposit simulation is disabled.", code="demo_disabled")
+
+        request = db.session.scalar(
+            select(Transaction).where(
+                Transaction.id == transaction_id,
+                Transaction.user_id == user.id,
+                Transaction.tenant_id == user.tenant_id,
+                Transaction.kind == "deposit",
+            ).with_for_update().execution_options(populate_existing=True)
+        )
+        if request is None:
+            raise ServiceError("Deposit request not found.", code="not_found")
+        if request.status != "pending":
+            raise ServiceError("That deposit has already been processed.")
+        _validate_amount(request.amount_cents, kind="deposit")
+
+        wallet = _user_wallet(user)
+        # The provider, not the account owner, is the authority for this state
+        # transition in production. DEMO_MODE makes the shortcut explicit.
+        request.status = "completed"
+        request.settled_at = utcnow()
+        request.details = {
+            **request.details,
+            "confirmed_by": "demo-simulation",
+        }
+        wallet.available_balance_cents += request.amount_cents
+        request.balance_after_cents = wallet.available_balance_cents
+        bonus_bps = _spot_bonus_bps(user)
+        bonus_cents = basis_points(request.amount_cents, bonus_bps)
+        if bonus_cents:
+            ledger.credit(
+                wallet=wallet,
+                amount_cents=bonus_cents,
+                kind="return",
+                description=f"{bonus_bps / 100:g}% spot bonus",
+                details={
+                    "credit_type": "deposit_bonus",
+                    "deposit_id": str(request.id),
+                    "deposit_reference": request.reference,
+                    "rate_bps": bonus_bps,
+                },
+                idempotency_key=f"deposit-bonus:{request.id}",
+            )
+        create_account_from_verified_deposit(user=user, deposit=request, wallet=wallet)
+        pay_commissions_for_deposit(user, request)
         db.session.commit()
+        return request
     except Exception:
         db.session.rollback()
         raise
-    return request
-
 
 def admin_confirm_deposit(
     *, transaction_id: uuid.UUID, admin_email: str, external_tx_id: str,
@@ -216,119 +215,144 @@ def admin_confirm_deposit(
     in the chain explorer, expressed in USD cents. It drives the deposit
     credit, account principal, spot bonus, and referral commission calculation.
     """
-    request = db.session.scalar(
-        select(Transaction).where(Transaction.id == transaction_id).with_for_update()
-    )
-    if request is None or request.kind != "deposit":
-        raise ServiceError("Deposit request not found.", code="not_found")
-    if request.status != "pending":
-        raise ServiceError("That deposit has already been processed.")
-
-    request_details = request.details or {}
-    network = validate_network(request_details.get("network", ""))
-    asset = str(request_details.get("asset") or "USDT").upper()
-    if asset != "USDT":
-        raise ServiceError("Only USDT deposit requests can be approved.")
-    canonical_tx_id = validate_tx_hash(external_tx_id, network)
-    submitted = request_details.get("user_transaction_id") or request.external_reference
-    if submitted and submitted.casefold() != canonical_tx_id.casefold():
-        raise ServiceError("The verified transaction ID must match the submitted deposit ID.")
-
-    duplicate = db.session.scalar(
-        select(Transaction).where(
-            Transaction.kind == "deposit",
-            Transaction.id != request.id,
-            func.lower(Transaction.external_reference) == canonical_tx_id.casefold(),
-        ).limit(1)
-    )
-    if duplicate:
-        raise ServiceError("That blockchain transaction has already been credited to another request.")
-
-    actual_amount_cents = (
-        request.amount_cents if verified_amount_cents is None else int(verified_amount_cents)
-    )
-    _validate_amount(actual_amount_cents, kind="deposit")
-    if actual_amount_cents <= 0:
-        raise ServiceError("Enter the actual USDT amount received.")
-
-    requested_amount_cents = int(
-        (request.details or {}).get("requested_amount_cents", request.amount_cents)
-    )
-    request.amount_cents = actual_amount_cents
-    request.external_reference = canonical_tx_id
-
-    wallet = _user_wallet(request.user)
-    wallet.available_balance_cents += actual_amount_cents
-    request.balance_after_cents = wallet.available_balance_cents
-    request.status = "completed"
-    request.settled_at = utcnow()
-    local_demo = is_local_demo_tx_id(canonical_tx_id, network)
-    request.details = {
-        **request.details,
-        "requested_amount_cents": requested_amount_cents,
-        "verified_amount_cents": actual_amount_cents,
-        "verified_asset": (request.details or {}).get("asset") or "USDT",
-        "verified_network": network,
-        "verified_tx_hash": canonical_tx_id,
-        "verification_status": "local_demo_simulated" if local_demo else "operator_reviewed",
-        "verification_mode": "local_demo" if local_demo else "manual_external_review",
-        "review": "received_and_credited",
-        "reviewed_by": f"admin:{admin_email}",
-        "reviewed_at": utcnow().isoformat(),
-    }
-    bonus_bps = _spot_bonus_bps(request.user)
-    bonus_cents = basis_points(actual_amount_cents, bonus_bps)
-    if bonus_cents:
-        ledger.credit(
-            wallet=wallet,
-            amount_cents=bonus_cents,
-            kind="return",
-            description=f"{bonus_bps / 100:g}% spot bonus",
-            details={
-                "credit_type": "deposit_bonus",
-                "deposit_id": str(request.id),
-                "deposit_reference": request.reference,
-                "rate_bps": bonus_bps,
-            },
-            idempotency_key=f"deposit-bonus:{request.id}",
-        )
-    create_account_from_verified_deposit(user=request.user, deposit=request, wallet=wallet)
-    pay_commissions_for_deposit(request.user, request)
     try:
+        request = db.session.scalar(
+            select(Transaction).where(Transaction.id == transaction_id).with_for_update().execution_options(populate_existing=True)
+        )
+        if request is None or request.kind != "deposit":
+            raise ServiceError("Deposit request not found.", code="not_found")
+        if request.status != "pending":
+            raise ServiceError("That deposit has already been processed.")
+
+        request_details = request.details or {}
+        network = validate_network(request_details.get("network", ""))
+        asset = str(request_details.get("asset") or "USDT").upper()
+        if asset != "USDT":
+            raise ServiceError("Only USDT deposit requests can be approved.")
+        canonical_tx_id = validate_tx_hash(external_tx_id, network)
+        submitted = request_details.get("user_transaction_id") or request.external_reference
+        if submitted and submitted.casefold() != canonical_tx_id.casefold():
+            raise ServiceError("The verified transaction ID must match the submitted deposit ID.")
+
+        duplicate = db.session.scalar(
+            select(Transaction).where(
+                Transaction.kind == "deposit",
+                Transaction.id != request.id,
+                func.lower(Transaction.external_reference) == canonical_tx_id.casefold(),
+            ).limit(1)
+        )
+        if duplicate:
+            raise ServiceError("That blockchain transaction has already been credited to another request.")
+
+        actual_amount_cents = (
+            request.amount_cents if verified_amount_cents is None else int(verified_amount_cents)
+        )
+        _validate_amount(actual_amount_cents, kind="deposit")
+        if actual_amount_cents <= 0:
+            raise ServiceError("Enter the actual USDT amount received.")
+
+        requested_amount_cents = int(
+            (request.details or {}).get("requested_amount_cents", request.amount_cents)
+        )
+        request.amount_cents = actual_amount_cents
+        request.external_reference = canonical_tx_id
+
+        wallet = _user_wallet(request.user)
+        wallet.available_balance_cents += actual_amount_cents
+        request.balance_after_cents = wallet.available_balance_cents
+        request.status = "completed"
+        request.settled_at = utcnow()
+        local_demo = is_local_demo_tx_id(canonical_tx_id, network)
+        request.details = {
+            **request.details,
+            "requested_amount_cents": requested_amount_cents,
+            "verified_amount_cents": actual_amount_cents,
+            "verified_asset": (request.details or {}).get("asset") or "USDT",
+            "verified_network": network,
+            "verified_tx_hash": canonical_tx_id,
+            "verification_status": "local_demo_simulated" if local_demo else "operator_reviewed",
+            "verification_mode": "local_demo" if local_demo else "manual_external_review",
+            "review": "received_and_credited",
+            "reviewed_by": f"admin:{admin_email}",
+            "reviewed_at": utcnow().isoformat(),
+        }
+        bonus_bps = _spot_bonus_bps(request.user)
+        bonus_cents = basis_points(actual_amount_cents, bonus_bps)
+        if bonus_cents:
+            ledger.credit(
+                wallet=wallet,
+                amount_cents=bonus_cents,
+                kind="return",
+                description=f"{bonus_bps / 100:g}% spot bonus",
+                details={
+                    "credit_type": "deposit_bonus",
+                    "deposit_id": str(request.id),
+                    "deposit_reference": request.reference,
+                    "rate_bps": bonus_bps,
+                },
+                idempotency_key=f"deposit-bonus:{request.id}",
+            )
+        create_account_from_verified_deposit(user=request.user, deposit=request, wallet=wallet)
+        pay_commissions_for_deposit(request.user, request)
         db.session.commit()
+        return request
     except IntegrityError as exc:
         db.session.rollback()
         raise ServiceError("That blockchain transaction has already been credited to another request.") from exc
     except Exception:
         db.session.rollback()
         raise
-    return request
-
 
 def admin_reject_deposit(*, transaction_id: uuid.UUID, admin_email: str) -> Transaction:
-    """Reject a deposit request after checking the external transfer."""
-    request = db.session.scalar(
-        select(Transaction).where(Transaction.id == transaction_id).with_for_update()
-    )
-    if request is None or request.kind != "deposit":
-        raise ServiceError("Deposit request not found.", code="not_found")
-    if request.status != "pending":
-        raise ServiceError("That deposit has already been processed.")
-    request.status = "rejected"
-    request.settled_at = utcnow()
-    request.details = {
-        **request.details,
-        "review": "rejected",
-        "verification_status": "rejected_by_admin",
-        "reviewed_by": f"admin:{admin_email}",
-        "reviewed_at": utcnow().isoformat(),
-    }
+    """Reject an uncredited deposit after checking the external transfer."""
     try:
+        request = db.session.scalar(
+            select(Transaction).where(Transaction.id == transaction_id)
+            .with_for_update().execution_options(populate_existing=True)
+        )
+        if request is None or request.kind != "deposit":
+            raise ServiceError("Deposit request not found.", code="not_found")
+        if request.status != "pending":
+            raise ServiceError("That deposit has already been processed.")
+
+        # A pending request with existing accounting evidence needs review.
+        # Never reverse or rewrite financial history as part of rejection.
+        linked_account = db.session.scalar(
+            select(Investment.id).where(Investment.source_deposit_id == request.id).limit(1)
+        )
+        linked_commission = db.session.scalar(
+            select(DepositReferralCommission.id).where(
+                DepositReferralCommission.deposit_id == request.id
+            ).limit(1)
+        )
+        linked_credit = db.session.scalar(
+            select(Transaction.id).where(
+                Transaction.id != request.id,
+                (Transaction.idempotency_key == f"deposit-bonus:{request.id}")
+                | (Transaction.idempotency_key == f"tier-account-funding:{request.id}")
+                | (Transaction.details["deposit_id"].as_string() == str(request.id))
+                | (Transaction.details["source_deposit_id"].as_string() == str(request.id)),
+            ).limit(1)
+        )
+        if (request.investment_id is not None or request.balance_after_cents is not None
+                or linked_account is not None or linked_commission is not None
+                or linked_credit is not None):
+            raise ServiceError("Deposit has existing financial records and requires manual review.")
+
+        request.status = "rejected"
+        request.settled_at = utcnow()
+        request.details = {
+            **request.details,
+            "review": "rejected",
+            "verification_status": "rejected_by_admin",
+            "reviewed_by": f"admin:{admin_email}",
+            "reviewed_at": utcnow().isoformat(),
+        }
         db.session.commit()
+        return request
     except Exception:
         db.session.rollback()
         raise
-    return request
 
 
 def maximum_gross_withdrawal_cents(available_earnings_cents: int) -> int:

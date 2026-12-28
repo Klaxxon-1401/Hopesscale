@@ -283,7 +283,7 @@ class InvestmentForm(FlaskForm):
     submit = SubmitField("Open position")
 
     def validate_amount(self, field) -> None:
-        _money_range(maximum=5_000_000_00)(self, field)
+        _money_range()(self, field)
 
 
 class ConfirmActionForm(FlaskForm):
