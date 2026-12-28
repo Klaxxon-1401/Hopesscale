@@ -23,6 +23,7 @@ from ..utils import (
     slugify,
 )
 from .errors import ServiceError
+from . import referral_sets
 
 # Used to equalise timing when an email does not exist. It is never a real
 # account and contains no secret.
@@ -57,11 +58,7 @@ def _unique_slug(base: str) -> str:
 
 
 def _unique_referral_code() -> str:
-    for _ in range(20):
-        code = generate_referral_code()
-        if not db.session.scalar(select(User.id).where(User.referral_code == code)):
-            return code
-    raise ServiceError("Could not allocate an invite code. Please try again.")
+    return referral_sets.available_code()
 
 
 def _validate_password(password: str) -> None:
@@ -114,14 +111,7 @@ def register_user(
     joined = False
 
     if normalized_code:
-        referrer = db.session.scalar(
-            select(User).where(
-                User.referral_code == normalized_code,
-                User.status == "active",
-            )
-        )
-        if not referrer or referrer.tenant.status != "active":
-            raise ServiceError("That referral code is not valid or is no longer active.")
+        referral_set, referrer = referral_sets.resolve_invitation(normalized_code)
         tenant = referrer.tenant
         joined = True
     else:
@@ -151,8 +141,12 @@ def register_user(
         pending_withdrawal_cents=0,
     )
     db.session.add(wallet)
+    referral_sets.initial_set(user)
 
     if referrer is not None:
+        from ..models import ReferralMembership
+        db.session.add(ReferralMembership(tenant_id=tenant.id, user_id=user.id,
+            level_set_id=referral_set.id, code_used=normalized_code, active=True))
         db.session.add(
             Referral(
                 tenant_id=tenant.id,

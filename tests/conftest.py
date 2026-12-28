@@ -32,6 +32,11 @@ def pytest_addoption(parser):
         help="Use the pre-initialized local Phase 2G test database.",
     )
 
+    parser.addoption(
+        "--postgres-referral-schema", action="store_true", default=False,
+        help="Allow additive referral test tables in the guarded Phase 2G database.",
+    )
+
 
 @pytest.fixture()
 def app():

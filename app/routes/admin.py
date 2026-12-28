@@ -23,6 +23,7 @@ from ..services.errors import ServiceError
 from ..services.investments import payout_accrual_summary
 from ..services.payout_forecast import build_daily_return_forecast, build_payout_forecast
 from ..services.referrals import get_referral_overview
+from ..services import referral_sets
 from ..utils import (
     basis_points,
     normalize_email,
@@ -469,6 +470,13 @@ def edit_user(user_id: uuid.UUID):
             user.role = form.role.data
             user.tier_code = form.tier_code.data
             user.status = form.status.data
+            try:
+                if user.referral_code != referral_code:
+                    referral_sets.change_initial_code(user, referral_code, g.user)
+            except ServiceError as exc:
+                db.session.rollback()
+                flash(exc.message, "error")
+                return redirect(url_for("admin.edit_user", user_id=user_id))
             user.referral_code = referral_code
             if form.new_password.data:
                 user.set_password(form.new_password.data)
@@ -539,3 +547,86 @@ def edit_user(user_id: uuid.UUID):
         upcoming_payout_runs=len(upcoming_payments),
         active_page="admin_users",
     )
+
+@admin_bp.get("/referral-sets")
+@admin_required
+def referral_sets_index():
+    from ..models import ReferralLevelSet, ReferralMembership, ReferralDepositSnapshot
+    sets = db.session.scalars(select(ReferralLevelSet).where(
+        ReferralLevelSet.tenant_id == g.user.tenant_id
+    ).order_by(ReferralLevelSet.created_at.desc())).all()
+    members = db.session.scalars(select(ReferralMembership).where(
+        ReferralMembership.tenant_id == g.user.tenant_id)).all()
+    reviews = db.session.execute(select(ReferralDepositSnapshot, Transaction).join(
+        Transaction, Transaction.id == ReferralDepositSnapshot.deposit_id
+    ).where(ReferralDepositSnapshot.tenant_id == g.user.tenant_id,
+            Transaction.status == "pending")).all()
+    previews = {}
+    for snapshot, deposit in reviews:
+        try:
+            chain = referral_sets.recipients_for(db.session.get(User, deposit.user_id))
+            previews[snapshot.id] = (chain, referral_sets.attribution_digest(chain))
+        except ServiceError:
+            previews[snapshot.id] = (None, None)
+    users = {u.id: u for u in db.session.scalars(select(User).where(User.tenant_id == g.user.tenant_id))}
+    return render_template("admin/referral_sets.html", sets=sets, members=members,
+                           reviews=reviews, previews=previews, users=users, active_page="admin_referrals")
+
+
+@admin_bp.post("/referral-sets/<uuid:set_id>/<action>")
+@admin_required
+def referral_set_action(set_id, action):
+    try:
+        if action in ("approved", "rejected"):
+            referral_sets.review_set(g.user, set_id, action)
+        elif action in ("suspend", "resume"):
+            referral_sets.set_suspended(g.user, set_id, action == "suspend")
+        else:
+            raise ServiceError("Invalid referral set action.")
+        db.session.commit()
+    except ServiceError as exc:
+        db.session.rollback()
+        flash(exc.message, "error")
+    except Exception:
+        db.session.rollback()
+        raise
+    else:
+        flash("Referral set updated.", "success")
+    return redirect(url_for("admin.referral_sets_index"))
+
+
+@admin_bp.post("/referral-members/<uuid:member_id>/correct")
+@admin_required
+def correct_referral_parent(member_id):
+    try:
+        set_id = uuid.UUID(request.form.get("set_id", ""))
+        referral_sets.correct_parent(g.user, member_id, set_id)
+        db.session.commit()
+    except (ValueError, ServiceError) as exc:
+        db.session.rollback()
+        flash(exc.message if isinstance(exc, ServiceError) else "Invalid referral set.", "error")
+    except Exception:
+        db.session.rollback()
+        raise
+    else:
+        flash("Referral parent corrected for future requests.", "success")
+    return redirect(url_for("admin.referral_sets_index"))
+
+
+@admin_bp.post("/referral-deposits/<uuid:deposit_id>/review")
+@admin_required
+def review_referral_deposit(deposit_id):
+    try:
+        if request.form.get("confirm_review") != "yes":
+            raise ServiceError("Confirm the attribution review first.")
+        referral_sets.review_snapshot(g.user, deposit_id, request.form.get("digest", ""))
+        db.session.commit()
+    except ServiceError as exc:
+        db.session.rollback()
+        flash(exc.message, "error")
+    except Exception:
+        db.session.rollback()
+        raise
+    else:
+        flash("Pending deposit attribution reviewed.", "success")
+    return redirect(url_for("admin.referral_sets_index"))

@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from ..constants import REFERRAL_RATES_BPS, REFERRAL_RATES_BY_TIER
 from ..extensions import db
@@ -36,6 +36,7 @@ class NetworkMember:
 @dataclass(slots=True)
 class ReferralOverview:
     total_earned_cents: int = 0
+    historical_unassigned_cents: int = 0
     downline_count: int = 0
     direct_count: int = 0
     max_depth: int = 0
@@ -55,171 +56,88 @@ def _direct_referral(investor_id: uuid.UUID, tenant_id: uuid.UUID) -> Referral |
 
 
 def upline_chain(investor: User, *, max_levels: int = 5) -> list[tuple[int, User]]:
-    """Walk direct referral edges upward, returning at most five beneficiaries.
-
-    Cycle protection is defensive: database constraints prevent self-referral,
-    but a corrupt import must never loop forever or pay the same person twice.
-    """
-    chain: list[tuple[int, User]] = []
-    seen: set[uuid.UUID] = {investor.id}
-    current = investor
-
-    for level in range(1, max_levels + 1):
-        referral = _direct_referral(current.id, investor.tenant_id)
-        if referral is None:
-            break
-        beneficiary = db.session.scalar(
-            select(User).where(
-                User.id == referral.referrer_id,
-                User.tenant_id == investor.tenant_id,
-                User.status == "active",
-            )
-        )
-        if beneficiary is None or beneficiary.id in seen:
-            break
-        chain.append((level, beneficiary))
-        seen.add(beneficiary.id)
-        current = beneficiary
-    return chain
+    from .referral_sets import recipients_for
+    return [(row["level"], db.session.get(User, uuid.UUID(row["user_id"])))
+            for row in recipients_for(investor) if row["level"] <= max_levels]
 
 
-def pay_commissions_for_investment(investor: User, investment: Investment) -> list[ReferralCommission]:
-    """Calculate and pay level 1–5 commissions for one new investment.
-
-    Formula (integer cents, no floats)::
-
-        commission = round_half_up(principal_cents × rate_bps / 10_000)
-
-    For a $10,000 investment the payouts are $200.00, $100.00, $50.00,
-    $25.00 and $25.00 for levels one through five. Commissions in this
-    prototype are platform-funded and do not reduce the investor's principal.
-    The parent investment transaction and every payout are committed together
-    by the investment service.
-    """
-    records: list[ReferralCommission] = []
-
-    for level, beneficiary in upline_chain(investor):
-        beneficiary_rates = REFERRAL_RATES_BY_TIER.get(
-            beneficiary.tier_code, REFERRAL_RATES_BPS
-        )
-        rate_bps = beneficiary_rates[level - 1]
-        amount_cents = basis_points(investment.principal_cents, rate_bps)
-        if amount_cents <= 0:
-            continue
-
-        idempotency_key = f"referral:{investment.id}:{level}:{beneficiary.id}"
-        existing = ledger.find_by_idempotency_key(
-            tenant_id=investor.tenant_id, key=idempotency_key
-        )
-        if existing is not None:
-            continue
-
-        wallet = ledger.get_wallet_for_update(
-            user_id=beneficiary.id, tenant_id=investor.tenant_id
-        )
-        transaction = ledger.credit(
-            wallet=wallet,
-            amount_cents=amount_cents,
-            kind="referral",
-            description=f"Level {level} commission from {investor.private_name}",
-            investment_id=investment.id,
-            details={
-                "level": level,
-                "rate_bps": rate_bps,
-                "source_user_id": str(investor.id),
-                "investment_principal_cents": investment.principal_cents,
-            },
-            idempotency_key=idempotency_key,
-        )
-        commission = ReferralCommission(
-            tenant_id=investor.tenant_id,
-            beneficiary_id=beneficiary.id,
-            source_user_id=investor.id,
-            investment_id=investment.id,
-            transaction_id=transaction.id,
-            level=level,
-            rate_bps=rate_bps,
-            amount_cents=amount_cents,
-        )
-        db.session.add(commission)
-        records.append(commission)
-
-    return records
+def pay_commissions_for_investment(investor: User, investment: Investment):
+    """Investment creation is not a separate qualifying commission event."""
+    if investment.source_deposit_id is not None:
+        return []
+    raise ServiceError("Investment-linked commissions require manual review.")
 
 
 def pay_commissions_for_deposit(investor: User, deposit: Transaction) -> list[DepositReferralCommission]:
-    """Pay each upline from a verified deposit, using each recipient's tier."""
-    records: list[DepositReferralCommission] = []
-    for level, beneficiary in upline_chain(investor):
-        rates = REFERRAL_RATES_BY_TIER.get(beneficiary.tier_code, REFERRAL_RATES_BPS)
-        rate_bps = rates[level - 1]
-        amount_cents = basis_points(deposit.amount_cents, rate_bps)
-        if amount_cents <= 0:
-            continue
+    from ..models import ReferralAward, ReferralDepositSnapshot
+    locked = db.session.scalar(select(Transaction).where(
+        Transaction.id == deposit.id, Transaction.tenant_id == investor.tenant_id,
+        Transaction.user_id == investor.id, Transaction.kind == "deposit"
+    ).with_for_update().execution_options(populate_existing=True))
+    if not locked or locked.status != "completed":
+        raise ServiceError("Only a verified completed deposit can generate commissions.")
+    snapshot = db.session.scalar(select(ReferralDepositSnapshot).where(
+        ReferralDepositSnapshot.deposit_id == locked.id,
+        ReferralDepositSnapshot.tenant_id == investor.tenant_id))
+    if not snapshot or snapshot.state != "ready":
+        raise ServiceError("Deposit referral attribution requires administrator review.")
+    existing_legacy = db.session.scalars(select(DepositReferralCommission).where(
+        DepositReferralCommission.deposit_id == locked.id)).all()
+    awards = db.session.scalars(select(ReferralAward).where(ReferralAward.deposit_id == locked.id)).all()
+    if existing_legacy:
+        if {r.transaction_id for r in existing_legacy} != {a.transaction_id for a in awards}:
+            raise ServiceError("Historical deposit commissions require manual review.")
+        return []
+    # A legacy investment-linked payout must not be paid again as a deposit.
+    legacy = db.session.scalar(select(ReferralCommission.id).join(
+        Investment, ReferralCommission.investment_id == Investment.id
+    ).where(or_(Investment.source_deposit_id == locked.id,
+                Investment.id == locked.investment_id)).limit(1))
+    if legacy or awards:
+        raise ServiceError("Historical commission evidence requires manual review.")
 
-        idempotency_key = f"deposit-referral:{deposit.id}:{level}:{beneficiary.id}"
-        existing = ledger.find_by_idempotency_key(tenant_id=investor.tenant_id, key=idempotency_key)
-        if existing is not None:
-            continue
-
-        wallet = ledger.get_wallet_for_update(user_id=beneficiary.id, tenant_id=investor.tenant_id)
-        transaction = ledger.credit(
-            wallet=wallet,
-            amount_cents=amount_cents,
-            kind="referral",
+    recipients = snapshot.recipients
+    seen = set()
+    planned = []
+    for row in recipients:
+        uid = uuid.UUID(row["user_id"])
+        level = int(row["level"])
+        beneficiary = db.session.get(User, uid)
+        if (uid in seen or uid == investor.id or not 1 <= level <= 5 or not beneficiary
+                or beneficiary.tenant_id != investor.tenant_id):
+            raise ServiceError("Invalid referral attribution requires review.")
+        seen.add(uid)
+        rate = REFERRAL_RATES_BY_TIER.get(beneficiary.tier_code, REFERRAL_RATES_BPS)[level - 1]
+        amount = basis_points(locked.amount_cents, rate)
+        if amount > 0:
+            planned.append((uid, uuid.UUID(row["set_id"]), level, rate, amount))
+    # Lock wallets in a deterministic order within the approval transaction.
+    wallets = {uid: ledger.get_wallet_for_update(user_id=uid, tenant_id=investor.tenant_id)
+               for uid in sorted(seen, key=str)}
+    records = []
+    for uid, set_id, level, rate, amount in planned:
+        tx = ledger.credit(wallet=wallets[uid], amount_cents=amount, kind="referral",
             description=f"Level {level} commission from {investor.private_name}'s verified deposit",
-            details={
-                "level": level,
-                "rate_bps": rate_bps,
-                "source_user_id": str(investor.id),
-                "source_deposit_id": str(deposit.id),
-                "deposit_amount_cents": deposit.amount_cents,
-            },
-            idempotency_key=idempotency_key,
-        )
-        record = DepositReferralCommission(
-            tenant_id=investor.tenant_id,
-            beneficiary_id=beneficiary.id,
-            source_user_id=investor.id,
-            deposit_id=deposit.id,
-            transaction_id=transaction.id,
-            level=level,
-            rate_bps=rate_bps,
-            amount_cents=amount_cents,
-        )
+            details={"level": level, "rate_bps": rate, "source_user_id": str(investor.id),
+                     "source_deposit_id": str(locked.id), "level_set_id": str(set_id),
+                     "deposit_amount_cents": locked.amount_cents},
+            idempotency_key=f"referral:deposit:{locked.id}:{uid}")
+        record = DepositReferralCommission(tenant_id=investor.tenant_id, beneficiary_id=uid,
+            source_user_id=investor.id, deposit_id=locked.id, transaction_id=tx.id,
+            level=level, rate_bps=rate, amount_cents=amount)
         db.session.add(record)
+        db.session.add(ReferralAward(tenant_id=investor.tenant_id, deposit_id=locked.id,
+            beneficiary_id=uid, level_set_id=set_id, transaction_id=tx.id,
+            level=level, rate_bps=rate, amount_cents=amount))
         records.append(record)
+    db.session.flush()
     return records
 
 
 def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOverview:
     """Build the current user's five-level downline and earnings summary."""
-    all_referrals = db.session.scalars(
-        select(Referral).where(
-            Referral.tenant_id == user.tenant_id,
-            Referral.status == "active",
-        )
-    ).all()
-
-    children: dict[uuid.UUID, list[Referral]] = defaultdict(list)
-    for referral in all_referrals:
-        children[referral.referrer_id].append(referral)
-
-    # Breadth-first traversal with a visited set caps cycles and repeated IDs.
-    discovered: list[tuple[uuid.UUID, int, datetime]] = []
-    visited: set[uuid.UUID] = {user.id}
-    frontier: list[tuple[uuid.UUID, int]] = [(user.id, 0)]
-    while frontier:
-        parent_id, depth = frontier.pop(0)
-        if depth >= max_levels:
-            continue
-        for referral in children.get(parent_id, []):
-            child_id = referral.referred_user_id
-            if child_id in visited:
-                continue
-            visited.add(child_id)
-            discovered.append((child_id, depth + 1, referral.created_at))
-            frontier.append((child_id, depth + 1))
+    from .referral_sets import downline
+    discovered = downline(user, max_levels=max_levels)
 
     member_ids = [member_id for member_id, _, _ in discovered]
     users: dict[uuid.UUID, User] = {}
@@ -344,8 +262,32 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
         .limit(5)
     ).all()
 
+    from ..models import ReferralAward
+    awarded_transaction_ids = set(db.session.scalars(select(ReferralAward.transaction_id).where(
+        ReferralAward.tenant_id == user.tenant_id,
+        ReferralAward.beneficiary_id == user.id,
+    )).all())
+    historical_by_transaction = {}
+    for transaction_id, cents in db.session.execute(
+        select(ReferralCommission.transaction_id, ReferralCommission.amount_cents).where(
+            ReferralCommission.tenant_id == user.tenant_id,
+            ReferralCommission.beneficiary_id == user.id,
+        )
+    ).all():
+        if transaction_id not in awarded_transaction_ids:
+            historical_by_transaction[transaction_id] = int(cents)
+    for transaction_id, cents in db.session.execute(
+        select(DepositReferralCommission.transaction_id, DepositReferralCommission.amount_cents).where(
+            DepositReferralCommission.tenant_id == user.tenant_id,
+            DepositReferralCommission.beneficiary_id == user.id,
+        )
+    ).all():
+        if transaction_id not in awarded_transaction_ids:
+            historical_by_transaction[transaction_id] = int(cents)
+
     return ReferralOverview(
         total_earned_cents=sum(earnings_by_level.values()),
+        historical_unassigned_cents=sum(historical_by_transaction.values()),
         downline_count=len(members),
         direct_count=count_by_level[1],
         max_depth=max((member.level for member in members), default=0),

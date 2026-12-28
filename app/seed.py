@@ -25,8 +25,8 @@ from .models import (
     User,
     Wallet,
 )
-from .models.user import generate_referral_code
 from .services.auth import register_user
+from .services import referral_sets
 from .services.errors import ServiceError
 from .services.investments import credit_due_returns, investment_schedule
 from .services.wallet import (
@@ -225,11 +225,7 @@ def seed_demo() -> bool:
 
 
 def _unique_referral_code() -> str:
-    for _ in range(20):
-        code = generate_referral_code()
-        if not db.session.scalar(select(User.id).where(User.referral_code == code)):
-            return code
-    raise RuntimeError("Could not allocate a unique demo referral code.")
+    return referral_sets.available_code()
 
 
 DEMO_SAMPLE_COUNT = 3
@@ -502,6 +498,7 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
             )
             db.session.add(user)
             db.session.flush()
+            referral_sets.initial_set(user)
             newly_created.append(email)
             db.session.add(
                 Wallet(
@@ -555,6 +552,14 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
                 select(Referral).where(Referral.referred_user_id == user.id)
             )
             if edge is None:
+                if email in newly_created:
+                    from .models import ReferralLevelSet, ReferralMembership
+                    initial = db.session.scalar(select(ReferralLevelSet).where(
+                        ReferralLevelSet.owner_id == referrer.id, ReferralLevelSet.is_initial.is_(True)))
+                    if initial is None:
+                        raise ServiceError("Demo referrer's initial set requires review.")
+                    db.session.add(ReferralMembership(tenant_id=tenant.id, user_id=user.id,
+                        level_set_id=initial.id, code_used=referrer.referral_code, active=True))
                 db.session.add(
                     Referral(
                         tenant_id=tenant.id,

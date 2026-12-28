@@ -5,7 +5,7 @@ from __future__ import annotations
 from flask import Blueprint, abort, jsonify, redirect, render_template, url_for
 from sqlalchemy import select, text
 
-from ..models import User
+from ..models import ReferralLevelSet, User
 from ..utils import is_valid_referral_code, normalize_referral_code
 
 from ..extensions import db, limiter
@@ -28,9 +28,10 @@ def referral_link(referral_id: str):
     if not is_valid_referral_code(code):
         abort(404)
 
-    referrer = db.session.scalar(
-        select(User.id).where(User.referral_code == code, User.status == "active")
-    )
+    referrer = db.session.scalar(select(ReferralLevelSet.id).join(
+        User, User.id == ReferralLevelSet.owner_id
+    ).where(ReferralLevelSet.code == code, ReferralLevelSet.status == "approved",
+            User.status == "active"))
     if referrer is None:
         abort(404)
 

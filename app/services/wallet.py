@@ -135,6 +135,9 @@ def _record_deposit_request(
     )
     db.session.add(request)
     try:
+        db.session.flush()
+        from .referral_sets import snapshot_deposit
+        snapshot_deposit(user, request)
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -170,7 +173,8 @@ def demo_confirm_deposit(*, user: User, transaction_id: uuid.UUID) -> Transactio
             raise ServiceError("That deposit has already been processed.")
         _validate_amount(request.amount_cents, kind="deposit")
 
-        wallet = _user_wallet(user)
+        from .referral_sets import lock_deposit_wallets
+        wallet = lock_deposit_wallets(user, request)
         # The provider, not the account owner, is the authority for this state
         # transition in production. DEMO_MODE makes the shortcut explicit.
         request.status = "completed"
@@ -257,7 +261,8 @@ def admin_confirm_deposit(
         request.amount_cents = actual_amount_cents
         request.external_reference = canonical_tx_id
 
-        wallet = _user_wallet(request.user)
+        from .referral_sets import lock_deposit_wallets
+        wallet = lock_deposit_wallets(request.user, request)
         wallet.available_balance_cents += actual_amount_cents
         request.balance_after_cents = wallet.available_balance_cents
         request.status = "completed"

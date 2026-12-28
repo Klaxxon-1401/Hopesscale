@@ -9,26 +9,27 @@ from __future__ import annotations
 
 from sqlalchemy import select
 
+import app.seed as seed_module
 from app.extensions import db
-from app.models import Transaction, User, Wallet
+from app.models import Transaction, User
 from app.seed import DEMO_PEOPLE, ensure_demo_accounts, seed_demo
 from app.services.auth import authenticate_user
 
 ADMIN_EMAIL = "admin@hopesscale.com"
 
 
-def _delete_admin() -> None:
-    admin = db.session.scalar(select(User).where(User.email == ADMIN_EMAIL))
-    wallet = db.session.scalar(select(Wallet).where(Wallet.user_id == admin.id))
-    if wallet is not None:
-        db.session.delete(wallet)
-    db.session.delete(admin)
-    db.session.commit()
-
-
-def test_ensure_demo_accounts_creates_missing_admin(app):
-    assert seed_demo() is True
-    _delete_admin()
+def test_ensure_demo_accounts_creates_missing_admin(app, monkeypatch):
+    # Reproduce a database seeded before the administrator was added. In that
+    # legacy state the administrator has no referral-set ownership to delete.
+    legacy_people = tuple(person for person in DEMO_PEOPLE if person[1] != ADMIN_EMAIL)
+    legacy_join_dates = {
+        email: joined for email, joined in seed_module.DEMO_JOINED_MONTHS_AGO.items()
+        if email != ADMIN_EMAIL
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(seed_module, "DEMO_PEOPLE", legacy_people)
+        patch.setattr(seed_module, "DEMO_JOINED_MONTHS_AGO", legacy_join_dates)
+        assert seed_demo() is True
     transaction_count = db.session.scalar(select(Transaction.id).limit(1))
     assert transaction_count is not None
 

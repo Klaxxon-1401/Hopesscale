@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Uuid
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -35,6 +35,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "status IN ('active', 'suspended')", name="user_status"
         ),
         Index("ix_users_tenant_created", "tenant_id", "created_at"),
+        UniqueConstraint("id", "tenant_id", name="uq_user_id_tenant"),
     )
 
     # Email is globally unique because sign-in happens before tenant selection.

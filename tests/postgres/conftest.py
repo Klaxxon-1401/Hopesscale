@@ -46,6 +46,9 @@ def pg_app(request):
 
     phase2g = request.config.getoption("--postgres-phase2g-database")
     settlement = request.config.getoption("--postgres-settlement-database")
+    referral_schema = request.config.getoption("--postgres-referral-schema")
+    if referral_schema and not phase2g:
+        pytest.fail("Referral schema opt-in requires the Phase 2G target.", pytrace=False)
     if phase2g and settlement:
         pytest.fail("Select only one PostgreSQL test database.", pytrace=False)
     database = ("hopesscale_phase2g_test" if phase2g else
@@ -96,10 +99,16 @@ def pg_app(request):
                             pytrace=False,
                         )
                     expected = {("public", name) for name in db.metadata.tables}
-                    if {tuple(row) for row in objects} != expected:
+                    new_tables = {"referral_level_sets", "referral_memberships",
+                                  "referral_deposit_snapshots", "referral_awards", "referral_audit"}
+                    actual_objects = {tuple(row) for row in objects}
+                    legacy = referral_schema and actual_objects == expected - {("public", n) for n in new_tables}
+                    if actual_objects != expected and not legacy:
                         pytest.fail("Unexpected database objects; refusing reuse.", pytrace=False)
                     inspector = inspect(guard)
                     for name, table in db.metadata.tables.items():
+                        if legacy and name in new_tables:
+                            continue
                         actual = {column["name"]: column for column in inspector.get_columns(name)}
                         if set(actual) != set(table.columns.keys()):
                             pytest.fail("Unexpected table columns; refusing reuse.", pytrace=False)
@@ -114,6 +123,12 @@ def pg_app(request):
                         primary = inspector.get_pk_constraint(name)["constrained_columns"]
                         if primary != [column.name for column in table.primary_key]:
                             pytest.fail("Unexpected primary key; refusing reuse.", pytrace=False)
+                    if legacy:
+                        # Only additive objects on the verified local Phase 2G schema.
+                        guard.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_user_id_tenant ON users(id, tenant_id)"))
+                        guard.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_transaction_id_tenant ON transactions(id, tenant_id)"))
+                        db.metadata.create_all(bind=guard, tables=[db.metadata.tables[n] for n in new_tables],
+                                               checkfirst=False)
                 else:
                     if phase2g:
                         pytest.fail("Phase 2G schema is missing; refusing initialization.", pytrace=False)

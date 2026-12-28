@@ -19,6 +19,11 @@ __all__ = [
     "InvestmentReturnAccrual",
     "InvestmentReturnSettlement",
     "Referral",
+    "ReferralLevelSet",
+    "ReferralMembership",
+    "ReferralDepositSnapshot",
+    "ReferralAward",
+    "ReferralAudit",
     "ReferralCommission",
     "Tenant",
     "Transaction",
@@ -26,3 +31,5 @@ __all__ = [
     "Wallet",
     "utcnow",
 ]
+
+from .referral_sets import ReferralLevelSet, ReferralMembership, ReferralDepositSnapshot, ReferralAward, ReferralAudit

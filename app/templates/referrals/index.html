@@ -18,9 +18,30 @@
 </div>
 
 {{ invite_share_card(invite_link, current_user.referral_code) }}
+<section class="panel">
+  <h2>Your referral sets</h2>
+  <form method="post" action="{{ url_for('referrals.request_set') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button button-primary">Request another set</button>
+  </form>
+  {% for item in referral_sets %}
+  <div class="member-row">
+    <span>{{ "Initial set" if item.is_initial else "Additional set" }} · {{ item.status }}</span>
+    {% if item.status == "approved" %}
+    <a href="{{ url_for('public.referral_link', referral_id=item.code, _external=True) }}">{{ item.code }}</a>
+    {% endif %}
+    {% set summary = set_summaries[item.id] %}
+    <span>{{ summary.members }} rolling downline members</span>
+    {% for level, cents in summary.earnings_by_level.items()|sort %}
+    <span>Level {{ level }} · {{ cents|money }}</span>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
 
 <div class="referral-summary-strip" aria-label="Referral summary">
   <div><span>Total referral credits</span><strong>{{ overview.total_earned_cents|money }}</strong></div>
+  <div><span>Historical earnings not assigned to a set</span><strong>{{ overview.historical_unassigned_cents|money }}</strong></div>
   <div><span>People invited</span><strong>{{ overview.downline_count }}</strong></div>
   <div><span>Network depth</span><strong>{{ overview.max_depth }} / 5 levels</strong></div>
 </div>
@@ -28,6 +49,7 @@
 <div class="referral-layout">
   <div class="referral-main">
     <section class="panel">
+      <p>Per-set earnings show awards recorded with a referral set. Historical credits remain included in your total and are not assigned to a set.</p>
       <div class="panel-head">
         <div>
           <span class="panel-eyebrow">Credit rates</span>

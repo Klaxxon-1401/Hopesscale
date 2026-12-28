@@ -51,6 +51,7 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "kind IN ('deposit','withdrawal','withdrawal_refund','investment','return','referral')",
             name="transaction_kind",
         ),
+        UniqueConstraint("id", "tenant_id", name="uq_transaction_id_tenant"),
         UniqueConstraint("tenant_id", "idempotency_key", name="uq_transaction_tenant_idempotency"),
         Index(
             "uq_transactions_deposit_external_reference",

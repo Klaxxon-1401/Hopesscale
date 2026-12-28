@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from ..extensions import db, limiter
 from ..forms import ForgotPasswordForm, LoginForm, ResetPasswordForm, SignupForm
-from ..models import User
+from ..models import ReferralLevelSet, User
 from ..security import end_session, load_logged_in_user, start_session
 from ..services.auth import _validate_password, authenticate_user, record_login, register_user
 from ..services.errors import ServiceError
@@ -43,8 +43,8 @@ def _referrer_preview(code: str) -> User | None:
     if not is_valid_referral_code(normalized):
         return None
     return db.session.scalar(
-        select(User).where(
-            User.referral_code == normalized,
+        select(User).join(ReferralLevelSet, ReferralLevelSet.owner_id == User.id).where(
+            ReferralLevelSet.code == normalized, ReferralLevelSet.status == "approved",
             User.status == "active",
         )
     )
