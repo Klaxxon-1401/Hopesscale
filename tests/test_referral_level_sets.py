@@ -15,6 +15,7 @@ from app.services import referral_sets
 from app.services.errors import ServiceError
 from app.services.referrals import pay_commissions_for_deposit
 from app.services.wallet import admin_confirm_deposit
+from app.utils import is_valid_referral_code
 from tests.conftest import fund_wallet, make_user
 from tests.test_multiple_investment_accounts import pending_deposit
 
@@ -67,6 +68,56 @@ def test_initial_codes_parallel_sets_and_global_membership(app):
     with pytest.raises(IntegrityError):
         db.session.commit()
     db.session.rollback()
+
+
+@pytest.mark.parametrize(("code", "expected"), [
+    ("8UJBED6N", True),
+    ("ABCDEFGHJK", True),
+    ("8UJBED6", False),
+    ("8UJBED6N2", False),
+    ("0UJBED6N", False),
+    ("8UJBED6!", False),
+])
+def test_referral_code_validation_accepts_only_approved_lengths_and_alphabet(code, expected):
+    assert is_valid_referral_code(code) is expected
+
+
+def test_legacy_referral_code_resolves_and_registers_attribution(app, client):
+    from tests.conftest import DEFAULT_PASSWORD
+    from app.routes.auth import _referrer_preview
+
+    owner = make_user(email="legacy-code-owner@example.com")
+    legacy_code = "8UJBED6N"
+    initial = db.session.scalar(select(ReferralLevelSet).where(
+        ReferralLevelSet.owner_id == owner.id, ReferralLevelSet.is_initial.is_(True)))
+    owner.referral_code = legacy_code
+    initial.code = legacy_code
+    db.session.commit()
+    assert _referrer_preview(legacy_code).id == owner.id
+
+    link = client.get(f"/{legacy_code}")
+    assert link.status_code == 302
+    assert "/signup?ref=8UJBED6N" in link.headers["Location"]
+    signup = client.get(link.headers["Location"])
+    assert signup.status_code == 200
+
+    response = client.post("/signup", data={
+        "full_name": "Legacy Invitee",
+        "email": "legacy-invitee@example.com",
+        "password": DEFAULT_PASSWORD,
+        "confirm_password": DEFAULT_PASSWORD,
+        "referral_code": legacy_code,
+        "accept_terms": "y",
+    })
+    assert response.status_code == 302
+    invitee = db.session.scalar(select(User).where(User.email == "legacy-invitee@example.com"))
+    membership = db.session.scalar(select(ReferralMembership).where(
+        ReferralMembership.user_id == invitee.id))
+    assert invitee.tenant_id == owner.tenant_id
+    assert membership.level_set_id == initial.id
+    assert membership.code_used == legacy_code
+    assert len(invitee.referral_code) == 10
+    assert len(referral_sets.available_code()) == 10
 
 
 def test_independent_branches_and_dual_owner_member(app):

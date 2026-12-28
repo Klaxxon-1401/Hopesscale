@@ -21,7 +21,7 @@ BEGIN
     JOIN users c ON c.id=r.referred_user_id
     WHERE p.tenant_id<>r.tenant_id OR c.tenant_id<>r.tenant_id OR p.id=c.id
   ) THEN RAISE EXCEPTION 'Invalid legacy referral tenant or self relationship'; END IF;
-  IF EXISTS (SELECT 1 FROM users WHERE referral_code !~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$')
+  IF EXISTS (SELECT 1 FROM users WHERE referral_code !~ '^([ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}|[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10})$')
     THEN RAISE EXCEPTION 'Invalid legacy referral codes; review before migration'; END IF;
 END $$;
 

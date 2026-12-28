@@ -124,12 +124,12 @@ def test_migration_preserves_legacy_graph_and_is_repeatable(pg_app):
                 t for name, t in Base.metadata.tables.items() if name not in new_tables])
             tenant_id, root_id, child_id, deposit_id = [uuid4() for _ in range(4)]
             conn.execute(Tenant.__table__.insert().values(id=tenant_id, name="Synthetic", slug="synthetic"))
-            for uid, code in ((root_id, "AAAAAAAAAA"), (child_id, "BBBBBBBBBB")):
+            for uid, code in ((root_id, "8UJBED6N"), (child_id, "BBBBBBBBBB")):
                 conn.execute(User.__table__.insert().values(id=uid, tenant_id=tenant_id,
                     email=f"{uid}@example.test", password_hash="synthetic", full_name="Test Member",
                     role="investor", status="active", referral_code=code))
             conn.execute(Referral.__table__.insert().values(tenant_id=tenant_id, referrer_id=root_id,
-                referred_user_id=child_id, code_used="AAAAAAAAAA", status="active"))
+                referred_user_id=child_id, code_used="8UJBED6N", status="active"))
             conn.execute(Transaction.__table__.insert().values(id=deposit_id, tenant_id=tenant_id,
                 user_id=child_id, kind="deposit", direction="credit", status="pending",
                 amount_cents=100_000, description="Synthetic pending", details={}))
@@ -141,9 +141,54 @@ def test_migration_preserves_legacy_graph_and_is_repeatable(pg_app):
                 cursor.close()
             assert conn.scalar(text("SELECT count(*) FROM referral_level_sets")) == 2
             assert conn.scalar(text("SELECT count(*) FROM referral_memberships")) == 1
+            assert conn.scalar(text("SELECT code FROM referral_level_sets WHERE owner_id=:owner"),
+                               {"owner": root_id}) == "8UJBED6N"
+            assert conn.scalar(text("SELECT code FROM referral_level_sets WHERE owner_id=:owner"),
+                               {"owner": child_id}) == "BBBBBBBBBB"
+            assert conn.scalar(text("SELECT code_used FROM referral_memberships WHERE user_id=:user"),
+                               {"user": child_id}) == "8UJBED6N"
             assert conn.scalar(text("SELECT state FROM referral_deposit_snapshots")) == "review"
             assert conn.scalar(text("SELECT count(*) FROM referral_awards")) == 0
             assert conn.scalar(text("SELECT status FROM transactions")) == "pending"
+        finally:
+            transaction.rollback()
+    with pg_app.app_context(), db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT to_regnamespace(:schema)"), {"schema": schema}) is None
+
+
+@pytest.mark.parametrize("code", ["8UJBED6", "8UJBED6N0", "0UJBED6N"])
+def test_migration_rejects_invalid_legacy_referral_code_atomically(pg_app, code):
+    """Only the verified 8-character and current 10-character formats are allowed."""
+    from pathlib import Path
+    from sqlalchemy import text
+    from app.models import Base, Tenant, User
+
+    schema = "refbadcode_" + uuid4().hex
+    new_tables = {"referral_level_sets", "referral_memberships", "referral_deposit_snapshots",
+                  "referral_awards", "referral_audit"}
+    sql = Path("docs/sql/referral_level_sets.sql").read_text(encoding="utf-8")
+    sql = sql.replace("public.", f"{schema}.")
+    sql = sql.replace("BEGIN;", "", 1).rsplit("COMMIT;", 1)[0]
+    with pg_app.app_context(), db.engine.connect() as conn:
+        transaction = conn.begin()
+        try:
+            conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+            conn.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
+            Base.metadata.create_all(bind=conn, tables=[
+                t for name, t in Base.metadata.tables.items() if name not in new_tables])
+            tenant_id, user_id = uuid4(), uuid4()
+            conn.execute(Tenant.__table__.insert().values(
+                id=tenant_id, name="Synthetic", slug="synthetic"))
+            conn.execute(User.__table__.insert().values(
+                id=user_id, tenant_id=tenant_id, email=f"{user_id}@example.test",
+                password_hash="synthetic", full_name="Test Member", role="investor",
+                status="active", referral_code=code))
+            cursor = conn.connection.driver_connection.cursor()
+            try:
+                with pytest.raises(Exception, match="Invalid legacy referral codes"):
+                    cursor.execute(sql, prepare=False)
+            finally:
+                cursor.close()
         finally:
             transaction.rollback()
     with pg_app.app_context(), db.engine.connect() as conn:

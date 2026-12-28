@@ -97,7 +97,7 @@ class SignupForm(FlaskForm):
     def validate_referral_code(self, field) -> None:
         normalized = normalize_referral_code(field.data)
         if normalized and not is_valid_referral_code(normalized):
-            raise ValidationError("Enter a valid 10-character member ID.")
+            raise ValidationError("Enter a valid referral code.")
 
 
 class LoginForm(FlaskForm):
