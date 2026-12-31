@@ -112,6 +112,55 @@
       </form>
     </section>
 
+    <section class="panel" id="withdrawal-address">
+      <div class="panel-head">
+        <div><span class="panel-eyebrow">Permanent withdrawal destination</span><h2>Withdrawal address</h2></div>
+        {% if withdrawal_address %}<span class="status-badge status-completed">Verified and active</span>{% else %}<span class="status-badge status-pending">Not registered</span>{% endif %}
+      </div>
+      {% if withdrawal_address %}
+        <p class="panel-note"><strong>{{ networks.get(withdrawal_address.network, withdrawal_address.network|title) }}</strong> · <code>{{ withdrawal_address.address }}</code></p>
+        <p class="panel-note">Verified {{ withdrawal_address.verified_at|datetime }}. Every withdrawal uses this network and address.</p>
+        {% if pending_address_change %}
+          <div class="request-card">
+            <div class="request-main"><div>
+              <strong>Address change awaiting administrator review</strong>
+              <p>{{ networks.get(pending_address_change.proposed_network, pending_address_change.proposed_network|title) }} · <code>{{ pending_address_change.proposed_address }}</code></p>
+              <p>Submitted {{ pending_address_change.created_at|datetime }}. Your current address remains active.</p>
+            </div></div>
+          </div>
+        {% else %}
+          <form class="auth-form" method="post" action="{{ url_for('wallet.request_withdrawal_address_change') }}" novalidate>
+            {{ withdrawal_address_form.hidden_tag() }}
+            {{ field(withdrawal_address_form.network, label="New network") }}
+            {{ field(withdrawal_address_form.address, label="New wallet address", autocomplete="off") }}
+            <button class="button button-secondary button-full" type="submit">Request address change</button>
+          </form>
+        {% endif %}
+      {% else %}
+        <p class="panel-note">Register and verify one destination before requesting a withdrawal. A verification code will be sent to your verified email address.</p>
+        <form class="auth-form" method="post" action="{{ url_for('wallet.register_withdrawal_address') }}" novalidate>
+          {{ withdrawal_address_form.hidden_tag() }}
+          {{ field(withdrawal_address_form.network, label="Network") }}
+          {{ field(withdrawal_address_form.address, label="Wallet address", autocomplete="off") }}
+          <button class="button button-primary button-full" type="submit">Verify and register address</button>
+        </form>
+      {% endif %}
+      {% if address_change_history %}
+        <div class="admin-payout-table-section">
+          <div class="panel-head panel-head-tight"><div><span class="panel-eyebrow">Address changes</span><h3>Request history</h3></div></div>
+          <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Date</th><th>Proposed destination</th><th>Status</th><th>Decision</th></tr></thead>
+            <tbody>{% for item in address_change_history %}<tr>
+              <td>{{ item.created_at|datetime }}</td>
+              <td>{{ networks.get(item.proposed_network, item.proposed_network|title) }} · <code>{{ item.proposed_address }}</code></td>
+              <td>{{ item.status|capitalize }}</td>
+              <td>{{ item.rejection_reason if item.status == "rejected" else (item.reviewed_at|datetime if item.reviewed_at else "Awaiting review") }}</td>
+            </tr>{% endfor %}</tbody>
+          </table></div>
+        </div>
+      {% endif %}
+    </section>
+
     <section class="panel" id="withdraw">
       <div class="panel-head">
         <div><span class="panel-eyebrow">Stage 1</span><h2>Spot bonus withdrawal</h2></div>
@@ -121,10 +170,9 @@
       <form class="auth-form withdrawal-form" method="post" action="{{ url_for('wallet.withdraw_spot') }}" novalidate>
         {{ spot_form.hidden_tag() }}
         {{ field(spot_form.amount, label="Spot bonus withdrawal (USD)", hint="The 2% fee is deducted from this amount.") }}
-        {{ field(spot_form.network, label="Network") }}
-        {{ field(spot_form.destination_address, label="Destination wallet address", autocomplete="off") }}
+        {% if withdrawal_address %}<p class="panel-note">Destination: {{ networks.get(withdrawal_address.network, withdrawal_address.network|title) }} · <code>{{ withdrawal_address.address }}</code></p>{% else %}<p class="panel-note">Register a verified withdrawal address above before requesting a payout.</p>{% endif %}
         {{ field(spot_form.acknowledge) }}
-        <button class="button button-primary button-full" type="submit" {% if not eligible_earnings.spot_available_cents %}disabled{% endif %}>Request spot bonus withdrawal</button>
+        <button class="button button-primary button-full" type="submit" {% if not withdrawal_address or not eligible_earnings.spot_available_cents %}disabled{% endif %}>Request spot bonus withdrawal</button>
       </form>
     </section>
 
@@ -138,10 +186,9 @@
       <form class="auth-form withdrawal-form" method="post" action="{{ url_for('wallet.withdraw') }}" novalidate>
         {{ withdrawal_form.hidden_tag() }}
         {{ field(withdrawal_form.amount, label="Combined withdrawal (USD)", hint="Minimum $15.00. The 2% fee is deducted from this amount.") }}
-        {{ field(withdrawal_form.network, label="Network") }}
-        {{ field(withdrawal_form.destination_address, label="Destination wallet address", autocomplete="off") }}
+        {% if withdrawal_address %}<p class="panel-note">Destination: {{ networks.get(withdrawal_address.network, withdrawal_address.network|title) }} · <code>{{ withdrawal_address.address }}</code></p>{% else %}<p class="panel-note">Register a verified withdrawal address above before requesting a payout.</p>{% endif %}
         {{ field(withdrawal_form.acknowledge) }}
-        <button class="button button-primary button-full" type="submit" {% if not withdrawal_open or not has_withdrawable_earnings %}disabled{% endif %}>Request returns and commissions</button>
+        <button class="button button-primary button-full" type="submit" {% if not withdrawal_address or not withdrawal_open or not has_withdrawable_earnings %}disabled{% endif %}>Request returns and commissions</button>
       </form>
     </section>
 

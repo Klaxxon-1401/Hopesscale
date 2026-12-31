@@ -41,6 +41,7 @@ def start_session(user: User) -> None:
     session["tenant_id"] = str(user.tenant_id)
     session["authenticated_at"] = datetime.now(timezone.utc).timestamp()
     session["session_nonce"] = secrets.token_urlsafe(18)
+    session["otp_verified"] = True
 
 
 def end_session() -> None:
@@ -59,6 +60,11 @@ def load_logged_in_user() -> None:
     raw_user_id = session.get("user_id")
     raw_tenant_id = session.get("tenant_id")
     if not raw_user_id or not raw_tenant_id:
+        return
+
+    # Sessions issued before the OTP rollout have no marker and must re-authenticate.
+    if session.get("otp_verified") is not True:
+        end_session()
         return
 
     try:
@@ -167,7 +173,9 @@ def add_security_headers(response):
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
 
-    if g.get("user") is not None or request.endpoint in {"auth.login", "auth.signup"}:
+    if g.get("user") is not None or request.endpoint in {
+        "auth.login", "auth.signup", "auth.verify_email", "auth.resend_email_otp"
+    }:
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers.add("Vary", "Cookie")
 

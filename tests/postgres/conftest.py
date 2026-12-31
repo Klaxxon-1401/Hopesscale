@@ -163,7 +163,6 @@ def pg_request():
         user = db.session.get(User, member[0])
         withdrawal = request_withdrawal(
             user=user, amount_cents=amount, bucket="scheduled", request_token=token,
-            network="bsc", destination_address="0x" + "cd" * 20,
         )
         return withdrawal.id
     return request

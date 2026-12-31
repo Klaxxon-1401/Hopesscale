@@ -24,6 +24,12 @@
       <a href="{{ url_for('admin.users') }}" class="nav-item{% if active_page == 'admin_users' %} is-active{% endif %}" {% if active_page == 'admin_users' %}aria-current="page"{% endif %}>
         {{ icon("users", 19) }} <span>Users</span>
       </a>
+      <a href="{{ url_for('admin.profile_change_requests') }}" class="nav-item{% if active_page == 'admin_profile_requests' %} is-active{% endif %}" {% if active_page == 'admin_profile_requests' %}aria-current="page"{% endif %}>
+        {{ icon("activity", 19) }} <span>Profile requests</span>
+      </a>
+      <a href="{{ url_for('admin.withdrawal_address_changes') }}" class="nav-item{% if active_page == 'admin_address_changes' %} is-active{% endif %}" {% if active_page == 'admin_address_changes' %}aria-current="page"{% endif %}>
+        {{ icon("wallet", 19) }} <span>Withdrawal addresses</span>
+      </a>
       <a href="{{ url_for('admin.finance') }}" class="nav-item{% if active_page == 'admin_finance' %} is-active{% endif %}" {% if active_page == 'admin_finance' %}aria-current="page"{% endif %}>
         {{ icon("chart", 19) }} <span>Finance &amp; logistics</span>
       </a>
@@ -46,6 +52,9 @@
       </a>
       <a href="{{ url_for('activity.index') }}" class="nav-item{% if active_page == 'activity' %} is-active{% endif %}" {% if active_page == 'activity' %}aria-current="page"{% endif %}>
         {{ icon("activity", 19) }} <span>Activity</span>
+      </a>
+      <a href="{{ url_for('profile.index') }}" class="nav-item{% if active_page == 'profile' %} is-active{% endif %}" {% if active_page == 'profile' %}aria-current="page"{% endif %}>
+        {{ icon("users", 19) }} <span>Profile settings</span>
       </a>
 
       {% endif %}

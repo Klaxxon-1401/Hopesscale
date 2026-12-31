@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.extensions import db
 from app.models import Referral, Tenant, User, Wallet
 
-from .conftest import DEFAULT_PASSWORD, login, make_user
+from .conftest import DEFAULT_PASSWORD, complete_email_otp, login, make_user
 
 
 def test_public_pages_render(client):
@@ -29,6 +29,7 @@ def test_signup_creates_tenant_user_and_wallet(client):
         data={
             "full_name": "Jordan Lee",
             "email": "jordan@example.com",
+            "mobile_number": "+91 98765 43210",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
             "referral_code": "",
@@ -37,6 +38,10 @@ def test_signup_creates_tenant_user_and_wallet(client):
         follow_redirects=False,
     )
     assert response.status_code == 302
+    assert response.headers["Location"].endswith("/verify-email")
+    with client.session_transaction() as session:
+        assert "user_id" not in session
+    response = complete_email_otp(client, "jordan@example.com")
     assert response.headers["Location"].endswith("/dashboard")
 
     dashboard = client.get("/dashboard")
@@ -67,6 +72,7 @@ def test_signup_with_invite_joins_referrer_workspace(client):
         data={
             "full_name": "Invited Person",
             "email": "invited@example.com",
+            "mobile_number": "+1 (202) 555-0100",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
             "referral_code": referrer.referral_code,
@@ -75,6 +81,7 @@ def test_signup_with_invite_joins_referrer_workspace(client):
         follow_redirects=False,
     )
     assert response.status_code == 302
+    complete_email_otp(client, "invited@example.com")
 
     invited = db.session.scalar(
         select(User).where(User.email == "invited@example.com")
@@ -96,6 +103,7 @@ def test_signup_rejects_short_password_and_missing_acknowledgment(client):
         data={
             "full_name": "Short Pass",
             "email": "short@example.com",
+            "mobile_number": "+12025550101",
             "password": "short",
             "confirm_password": "short",
             "referral_code": "",
@@ -111,6 +119,7 @@ def test_signup_rejects_short_password_and_missing_acknowledgment(client):
         data={
             "full_name": "Missing Acknowledgment",
             "email": "none@example.com",
+            "mobile_number": "+12025550102",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
             "referral_code": "",
@@ -128,6 +137,7 @@ def test_duplicate_email_is_rejected(client):
         data={
             "full_name": "Another Person",
             "email": "taken@example.com",
+            "mobile_number": "+12025550103",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
             "referral_code": "",
@@ -168,15 +178,7 @@ def test_login_generic_failure_and_success(client):
 
 def test_open_redirect_target_is_ignored(client):
     user = make_user(email="redirect@example.com", workspace_name="Redirect House")
-    response = client.post(
-        "/login",
-        data={
-            "email": user.email,
-            "password": DEFAULT_PASSWORD,
-            "next": "//attacker.example/steal",
-        },
-        follow_redirects=False,
-    )
+    response = login(client, user.email, next_target="//attacker.example/steal")
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/dashboard")
 

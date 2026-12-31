@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 
 from app.extensions import db
 from app.models import Transaction
@@ -28,8 +29,7 @@ def credit_verified_spot(user, cents, approved_at):
 
 def withdraw(user, cents, bucket):
     return request_withdrawal(
-        user=user, amount_cents=cents, bucket=bucket, network="bsc",
-        destination_address="0x" + "cd" * 20,
+        user=user, amount_cents=cents, bucket=bucket,
     )
 
 
@@ -108,11 +108,17 @@ def test_spot_form_submits_outside_scheduled_window(app, client, monkeypatch):
     assert page.status_code == 200
     assert b"Spot bonus withdrawal" in page.data
     response = client.post("/wallet/withdraw/spot", data={
-        "spot-amount": "10.00", "spot-network": "bsc",
-        "spot-destination_address": "0x" + "cd" * 20, "spot-acknowledge": "y",
+        "spot-amount": "10.00", "spot-network": "tron",
+        "spot-destination_address": "T" + "z" * 33, "spot-acknowledge": "y",
     })
     assert response.status_code == 302
     assert wallet_totals(user)["pending_cents"] == 1_000
+    pending = db.session.scalar(select(Transaction).where(
+        Transaction.user_id == user.id, Transaction.kind == "withdrawal",
+        Transaction.status == "pending",
+    ))
+    assert pending.details["network"] == "bsc"
+    assert pending.details["destination_address"] == "0x" + user.id.hex + "0" * 8
     assert eligible_earnings_summary(user)["spot_available_cents"] == 0
 
 def test_repeated_request_token_reserves_only_once(app, monkeypatch):
@@ -124,8 +130,7 @@ def test_repeated_request_token_reserves_only_once(app, monkeypatch):
            description="Daily", details={"credit_type": "daily_deposit_growth"})
     db.session.commit()
     token = uuid.uuid4().hex
-    args = dict(user=user, amount_cents=5_000, bucket="scheduled", request_token=token,
-                network="bsc", destination_address="0x" + "cd" * 20)
+    args = dict(user=user, amount_cents=5_000, bucket="scheduled", request_token=token)
     first = request_withdrawal(**args)
     second = request_withdrawal(**args)
     assert first.id == second.id

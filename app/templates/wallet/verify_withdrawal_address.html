@@ -1,0 +1,23 @@
+{% extends "layouts/app.html" %}
+{% from "components/ui.html" import field %}
+
+{% block title %}Verify withdrawal address · Hopesscale{% endblock %}
+{% block meta_description %}Verify your withdrawal destination using the code sent to your email.{% endblock %}
+
+{% block app_content %}
+<div class="shell">
+  <div class="page-head"><div class="page-head-copy"><span class="eyebrow">Wallet / Security check</span><h1>Verify this destination.</h1><p>Enter the six-digit code sent to your verified email. The destination is not activated or submitted for review until verification succeeds.</p></div></div>
+  <section class="panel">
+    <form class="auth-form" method="post" action="{{ url_for('wallet.verify_withdrawal_address') }}" novalidate>
+      {{ form.hidden_tag() }}
+      {{ field(form.code, label="Six-digit email code", autocomplete="one-time-code", inputmode="numeric") }}
+      <button class="button button-primary button-full" type="submit">{{ form.submit.label.text }}</button>
+    </form>
+    <form method="post" action="{{ url_for('wallet.resend_withdrawal_address_otp') }}" class="auth-switch">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="text-link" type="submit">Send another code</button>
+    </form>
+    <p class="form-hint"><a href="{{ url_for('wallet.index') }}">Cancel and return to your wallet</a></p>
+  </section>
+</div>
+{% endblock %}

@@ -10,7 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
-from ..models import DepositReferralCommission, Investment, Transaction, User, Wallet, utcnow
+from ..models import (
+    DepositReferralCommission, Investment, Transaction, User, Wallet,
+    WithdrawalAddress, utcnow,
+)
 from ..constants import (
     ACCOUNT_DEPOSIT_CENTS,
     ACCOUNT_DEPOSIT_ERROR,
@@ -370,8 +373,6 @@ def request_withdrawal(
     *,
     user: User,
     amount_cents: int,
-    network: str,
-    destination_address: str,
     account_id: str | None = None,
     include_affiliate: bool = False,
     bucket: str = "scheduled",
@@ -384,7 +385,8 @@ def request_withdrawal(
     (spot bonuses, daily returns, referral commissions and refunds). The chosen
     gross request must fit inside that balance. The fee is deducted from it. Legacy
     account_id/include_affiliate form fields are accepted but intentionally
-    ignored; withdrawal types use separate eligible balances.
+    ignored; withdrawal types use separate eligible balances. The destination
+    always comes from the member's verified permanent address.
     """
     if bucket not in {"spot", "scheduled"}:
         raise ServiceError("Choose a valid withdrawal type.")
@@ -401,14 +403,26 @@ def request_withdrawal(
             if existing is not None:
                 details = existing.details or {}
                 if (existing.user_id != user.id or existing.kind != "withdrawal"
-                    or existing.amount_cents != amount_cents or details.get("withdrawal_bucket") != bucket
-                    or details.get("network") != network
-                    or details.get("destination_address") != (destination_address or "").strip()):
+                    or existing.amount_cents != amount_cents or details.get("withdrawal_bucket") != bucket):
                     raise ServiceError("This request token was already used for different withdrawal details.")
                 # Preserve loaded fields while releasing this read-only transaction's lock.
                 db.session.expunge(existing)
                 db.session.rollback()
                 return existing
+        address_record = db.session.scalar(
+            select(WithdrawalAddress)
+            .where(
+                WithdrawalAddress.tenant_id == user.tenant_id,
+                WithdrawalAddress.user_id == user.id,
+                WithdrawalAddress.status == "active",
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if address_record is None:
+            raise ServiceError("Register and verify a withdrawal address before requesting a withdrawal.")
+        network = validate_network(address_record.network)
+        destination_address = validate_destination_address(address_record.address, network)
         if bucket == "scheduled":
             if utc_today().day not in WITHDRAWAL_REQUEST_DAYS:
                 raise ServiceError("Withdrawal requests open only on the 10th and 25th (UTC).")

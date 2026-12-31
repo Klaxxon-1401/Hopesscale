@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import uuid
 
-from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..constants import TIERS
 from ..extensions import db
-from ..forms import AdminUserForm
+from ..forms import (
+    AdminUserForm, ProfileChangeDecisionForm, WithdrawalAddressDecisionForm,
+)
 from ..models import (
     AdminFeeWallet,
     Investment,
+    ProfileChangeRequest,
     Transaction,
     User,
     Wallet,
+    WithdrawalAddressChangeRequest,
 )
 from ..security import admin_required
 from ..services.errors import ServiceError
@@ -24,6 +28,8 @@ from ..services.investments import payout_accrual_summary
 from ..services.payout_forecast import build_daily_return_forecast, build_payout_forecast
 from ..services.referrals import get_referral_overview
 from ..services import referral_sets
+from ..services.profile_changes import decide_profile_change_request
+from ..services.withdrawal_addresses import decide_address_change
 from ..utils import (
     basis_points,
     normalize_email,
@@ -548,6 +554,108 @@ def edit_user(user_id: uuid.UUID):
         active_page="admin_users",
     )
 
+
+@admin_bp.get("/profile-requests")
+@admin_required
+def profile_change_requests():
+    """Show profile requests to platform administrators for review."""
+    items = list(
+        db.session.scalars(
+            select(ProfileChangeRequest)
+            .order_by(
+                ProfileChangeRequest.status != "pending",
+                ProfileChangeRequest.created_at.desc(),
+            )
+            .limit(100)
+        ).all()
+    )
+    users_by_id = {
+        item.user_id: db.session.get(User, item.user_id)
+        for item in items
+    }
+    return render_template(
+        "admin/profile_change_requests.html",
+        requests=items,
+        users_by_id=users_by_id,
+        form=ProfileChangeDecisionForm(),
+        active_page="admin_profile_requests",
+    )
+
+
+@admin_bp.post("/profile-requests/<uuid:request_id>")
+@admin_required
+def decide_profile_change(request_id: uuid.UUID):
+    form = ProfileChangeDecisionForm()
+    if not form.validate_on_submit():
+        flash("Choose an approval or rejection decision.", "error")
+        return redirect(url_for("admin.profile_change_requests"))
+    try:
+        item = decide_profile_change_request(
+            request_id=request_id,
+            admin=g.user,
+            decision=form.decision.data,
+            review_note=form.review_note.data,
+        )
+    except ServiceError as exc:
+        flash(exc.message, "error")
+    else:
+        flash(
+            "Profile changes approved and applied." if item.status == "approved"
+            else "Profile change request rejected; current profile retained.",
+            "success",
+        )
+    return redirect(url_for("admin.profile_change_requests"))
+
+
+@admin_bp.get("/withdrawal-address-changes")
+@admin_required
+def withdrawal_address_changes():
+    items = list(
+        db.session.scalars(
+            select(WithdrawalAddressChangeRequest)
+            .order_by(
+                WithdrawalAddressChangeRequest.status != "pending",
+                WithdrawalAddressChangeRequest.created_at.desc(),
+            )
+            .limit(100)
+        ).all()
+    )
+    user_ids = {item.user_id for item in items}
+    user_ids.update(item.reviewed_by_id for item in items if item.reviewed_by_id is not None)
+    users_by_id = {user_id: db.session.get(User, user_id) for user_id in user_ids}
+    return render_template(
+        "admin/withdrawal_address_changes.html",
+        requests=items,
+        users_by_id=users_by_id,
+        form=WithdrawalAddressDecisionForm(),
+        active_page="admin_address_changes",
+    )
+
+
+@admin_bp.post("/withdrawal-address-changes/<uuid:request_id>")
+@admin_required
+def decide_withdrawal_address_change(request_id: uuid.UUID):
+    form = WithdrawalAddressDecisionForm()
+    if not form.validate_on_submit():
+        flash("A rejection reason is required when rejecting an address change.", "error")
+        return redirect(url_for("admin.withdrawal_address_changes"))
+    try:
+        item = decide_address_change(
+            request_id=request_id,
+            admin=g.user,
+            decision=form.decision.data,
+            rejection_reason=form.rejection_reason.data,
+        )
+    except ServiceError as exc:
+        flash(exc.message, "error")
+    else:
+        flash(
+            "Withdrawal address change approved." if item.status == "approved"
+            else "Withdrawal address change rejected; the existing address remains active.",
+            "success",
+        )
+    return redirect(url_for("admin.withdrawal_address_changes"))
+
 @admin_bp.get("/referral-sets")
 @admin_required
 def referral_sets_index():
@@ -555,6 +663,18 @@ def referral_sets_index():
     sets = db.session.scalars(select(ReferralLevelSet).where(
         ReferralLevelSet.tenant_id == g.user.tenant_id
     ).order_by(ReferralLevelSet.created_at.desc())).all()
+    raw_set_id = request.args.get("set_id")
+    selected_set = None
+    if raw_set_id:
+        try:
+            selected_id = uuid.UUID(raw_set_id)
+        except (TypeError, ValueError):
+            abort(404)
+        selected_set = next((item for item in sets if item.id == selected_id), None)
+        if selected_set is None:
+            abort(404)
+    elif sets:
+        selected_set = sets[0]
     members = db.session.scalars(select(ReferralMembership).where(
         ReferralMembership.tenant_id == g.user.tenant_id)).all()
     reviews = db.session.execute(select(ReferralDepositSnapshot, Transaction).join(
@@ -569,8 +689,11 @@ def referral_sets_index():
         except ServiceError:
             previews[snapshot.id] = (None, None)
     users = {u.id: u for u in db.session.scalars(select(User).where(User.tenant_id == g.user.tenant_id))}
+    tree = referral_sets.set_tree(g.user, selected_set) if selected_set else None
     return render_template("admin/referral_sets.html", sets=sets, members=members,
-                           reviews=reviews, previews=previews, users=users, active_page="admin_referrals")
+                           reviews=reviews, previews=previews, users=users,
+                           selected_set=selected_set, referral_tree=tree,
+                           active_page="admin_referrals")
 
 
 @admin_bp.post("/referral-sets/<uuid:set_id>/<action>")

@@ -13,13 +13,15 @@ from flask import (
     session,
     url_for,
 )
+from uuid import UUID
 from sqlalchemy import select
 
 from ..extensions import db, limiter
 from ..forms import ForgotPasswordForm, LoginForm, ResetPasswordForm, SignupForm
-from ..models import ReferralLevelSet, User
+from ..models import EmailOTPChallenge, ReferralLevelSet, User
 from ..security import end_session, load_logged_in_user, start_session
 from ..services.auth import _validate_password, authenticate_user, record_login, register_user
+from ..services.email_otp import OTPError, issue_challenge, verify_challenge
 from ..services.errors import ServiceError
 from ..services.password_reset import (
     get_user_from_password_reset_token,
@@ -71,15 +73,21 @@ def signup():
                 referral_code=form.referral_code.data,
                 tier_code=form.tier_code.data,
                 user_agent=request.user_agent.string,
+                mobile_number=form.mobile_number.data,
             )
         except ServiceError as exc:
             flash(exc.message, "error")
         else:
-            start_session(result.user)
-            record_login(result.user)
-            session["first_dashboard_visit"] = True
-            flash("Your account is ready.", "success")
-            return redirect(url_for("dashboard.index"))
+            try:
+                challenge = issue_challenge(result.user, "registration")
+            except OTPError as exc:
+                flash(exc.args[0], "error")
+                return redirect(url_for("auth.login"))
+            session.clear()
+            session["pending_otp_challenge_id"] = str(challenge.id)
+            session["pending_otp_purpose"] = "registration"
+            flash("Check your email for a verification code.", "success")
+            return redirect(url_for("auth.verify_email"))
 
     preview = _referrer_preview(form.referral_code.data or invite_param)
     return (
@@ -111,19 +119,17 @@ def login():
             # Generic response: do not disclose whether an account exists.
             flash("Email or password is incorrect.", "error")
         else:
-            start_session(user)
-            first_login = user.last_login_at is None
-            record_login(user)
-            if first_login:
-                session["first_dashboard_visit"] = True
-            greeting = "Welcome" if first_login else "Welcome back"
-            flash(f"{greeting}, {user.first_name}.", "success")
-            home = _home_for_user(user)
-            # Do not send administrators back into a customer page after
-            # authentication. Preserve `next` only for admin destinations.
-            if next_target and (user.role != "admin" or next_target.startswith("/admin")):
-                home = next_target
-            return redirect(home)
+            try:
+                challenge = issue_challenge(user, "login")
+            except OTPError as exc:
+                flash(exc.args[0], "error")
+            else:
+                session.clear()
+                session["pending_otp_challenge_id"] = str(challenge.id)
+                session["pending_otp_purpose"] = "login"
+                session["pending_otp_next"] = next_target or ""
+                flash("Check your email for a sign-in code.", "success")
+                return redirect(url_for("auth.verify_email"))
 
     return render_template(
         "auth/login.html",
@@ -131,6 +137,68 @@ def login():
         next_target=next_target or "",
         active_page="login",
     )
+
+
+@auth_bp.route("/verify-email", methods=["GET", "POST"])
+@limiter.limit("20 per hour", methods=["POST"])
+def verify_email():
+    raw_id = session.get("pending_otp_challenge_id")
+    purpose = session.get("pending_otp_purpose")
+    try:
+        challenge_id = UUID(str(raw_id))
+    except (TypeError, ValueError):
+        flash("Start by signing in or creating an account.", "warning")
+        return redirect(url_for("auth.login"))
+    if purpose not in {"registration", "login"}:
+        end_session()
+        return redirect(url_for("auth.login"))
+
+    if request.method == "POST":
+        code = (request.form.get("code") or "").strip()
+        try:
+            user = verify_challenge(challenge_id, purpose, code)
+        except OTPError as exc:
+            flash(exc.args[0], "error")
+        else:
+            next_target = safe_redirect_target(session.get("pending_otp_next"))
+            first_login = user.last_login_at is None
+            start_session(user)
+            record_login(user)
+            if first_login:
+                session["first_dashboard_visit"] = True
+            if user.role == "admin" and (not next_target or not next_target.startswith("/admin")):
+                next_target = None
+            flash("Your email is verified. Welcome" + (" back" if not first_login else "") + f", {user.first_name}.", "success")
+            return redirect(next_target or _home_for_user(user))
+    return render_template("auth/verify_email.html", active_page="login")
+
+
+@auth_bp.post("/verify-email/resend")
+@limiter.limit("10 per hour")
+def resend_email_otp():
+    raw_id = session.get("pending_otp_challenge_id")
+    purpose = session.get("pending_otp_purpose")
+    try:
+        challenge_id = UUID(str(raw_id))
+    except (TypeError, ValueError):
+        flash("Start by signing in or creating an account.", "warning")
+        return redirect(url_for("auth.login"))
+    challenge = db.session.get(EmailOTPChallenge, challenge_id)
+    if challenge is None or challenge.purpose != purpose:
+        end_session()
+        return redirect(url_for("auth.login"))
+    user = db.session.scalar(select(User).where(User.id == challenge.user_id, User.tenant_id == challenge.tenant_id))
+    if user is None:
+        end_session()
+        return redirect(url_for("auth.login"))
+    try:
+        replacement = issue_challenge(user, purpose, resend_challenge_id=challenge_id)
+    except OTPError as exc:
+        flash(exc.args[0], "error")
+    else:
+        session["pending_otp_challenge_id"] = str(replacement.id)
+        flash("A new verification code has been sent.", "success")
+    return redirect(url_for("auth.verify_email"))
 
 
 @auth_bp.route("/forgot-password", methods=["GET", "POST"])

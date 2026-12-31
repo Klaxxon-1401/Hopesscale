@@ -53,8 +53,6 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
     monkeypatch.setattr("app.routes.wallet.utc_today", lambda: closed_day)
     closed = client.post("/wallet/withdraw", data={
         "amount": "120.00",
-        "network": "bsc",
-        "destination_address": "0x" + "cd" * 20,
         "acknowledge": "y",
     })
     assert closed.status_code == 400
@@ -64,8 +62,6 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
     monkeypatch.setattr("app.routes.wallet.utc_today", lambda: today)
     response = client.post("/wallet/withdraw", data={
         "amount": "120.00",
-        "network": "bsc",
-        "destination_address": "0x" + "cd" * 20,
         "acknowledge": "y",
     })
     assert response.status_code == 302

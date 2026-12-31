@@ -217,7 +217,7 @@ def test_wallet_dashboard_portfolio_show_consistent_cash_and_eligibility(app, cl
                   details={"credit_type": "daily_deposit_growth"}, settled_at=start)
     db.session.commit()
     monkeypatch.setattr("app.services.wallet.utc_today", lambda: start.date().replace(day=10))
-    request_withdrawal(user=user, amount_cents=1500, network="bsc", destination_address="0x" + "cd" * 20)
+    request_withdrawal(user=user, amount_cents=1500)
     login(client, user.email)
     contexts = []
     def capture(sender, template, context, **extra):

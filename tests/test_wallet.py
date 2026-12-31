@@ -99,7 +99,6 @@ def test_withdrawal_reserves_total_earnings_and_rejection_refunds(app, eligible_
     assert before == 13_000
     request = request_withdrawal(
         user=user, amount_cents=10_000,
-        network="bsc", destination_address="0x" + "cd" * 20,
     )
     assert request.status == "pending"
     assert request.investment_id is None
@@ -119,7 +118,6 @@ def test_withdrawal_reserves_total_earnings_and_rejection_refunds(app, eligible_
 
     again = request_withdrawal(
         user=user, amount_cents=10_000,
-        network="bsc", destination_address="0x" + "cd" * 20,
     )
     demo_approve_withdrawal(user=user, transaction_id=again.id)
     assert wallet_totals(user)["available_cents"] == before - 10_000
@@ -147,8 +145,6 @@ def test_withdrawal_cannot_spend_invested_principal(app, monkeypatch):
     withdrawal = request_withdrawal(
         user=user, bucket="spot",
         amount_cents=5_000,
-        network="bsc",
-        destination_address="0x" + "cd" * 20,
     )
     assert withdrawal.amount_cents == 5_000  # $50.00 reserved, $49.00 net and $1.00 fee.
     assert withdrawal.investment_id is None
@@ -163,7 +159,6 @@ def test_withdrawal_can_use_all_available_earnings_not_half_month_limit(app, eli
     # With $130 available, the max net request is $130 gross, with a $2.60 fee and $127.40 net.
     request = request_withdrawal(
         user=user, amount_cents=13_000,
-        network="bsc", destination_address="0x" + "cd" * 20,
     )
     assert request.amount_cents == 13_000
     assert request.details["requested_net_cents"] == 12_740
@@ -174,13 +169,11 @@ def test_withdrawal_can_use_all_available_earnings_not_half_month_limit(app, eli
     with pytest.raises(ServiceError, match="Minimum amount is"):
         request_withdrawal(
             user=user, amount_cents=1_499,
-            network="bsc", destination_address="0x" + "cd" * 20,
         )
 
     with pytest.raises(ServiceError, match="exceeds available earnings"):
         request_withdrawal(
             user=user, amount_cents=1_500,
-            network="bsc", destination_address="0x" + "cd" * 20,
         )
 
 
@@ -191,13 +184,11 @@ def test_withdrawals_are_only_available_on_the_10th_and_25th(app, eligible_accou
         with pytest.raises(ServiceError, match="10th and 25th"):
             request_withdrawal(
                 user=user, amount_cents=1_500,
-                network="bsc", destination_address="0x" + "cd" * 20,
             )
     for open_day in (date(2027, 1, 10), date(2027, 1, 25)):
         monkeypatch.setattr("app.services.wallet.utc_today", lambda value=open_day: value)
         request = request_withdrawal(
             user=user, amount_cents=1_500,
-            network="bsc", destination_address="0x" + "cd" * 20,
         )
         demo_reject_withdrawal(user=user, transaction_id=request.id)
 

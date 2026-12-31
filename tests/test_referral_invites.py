@@ -73,6 +73,7 @@ def test_signup_through_invite_link_records_referrer(client):
         data={
             "full_name": "Invited Member",
             "email": "invited-through-link@example.com",
+            "mobile_number": "+447700900123",
             "password": DEFAULT_PASSWORD,
             "confirm_password": DEFAULT_PASSWORD,
             "referral_code": referrer.referral_code,
@@ -81,6 +82,8 @@ def test_signup_through_invite_link_records_referrer(client):
         follow_redirects=False,
     )
     assert response.status_code == 302
+    from .conftest import complete_email_otp
+    complete_email_otp(client, "invited-through-link@example.com")
 
     invited = db.session.scalar(
         select(User).where(User.email == "invited-through-link@example.com")
@@ -169,7 +172,8 @@ def test_admin_member_id_form_requires_exactly_ten_characters(app):
 
 def test_member_id_migration_updates_legacy_codes(app):
     member = make_user(email="legacy-id@example.com")
-    member.referral_code = "ABCD2345"
+    # Eight-character codes from the approved legacy alphabet remain valid.
+    member.referral_code = "ABCD234!"
     db.session.commit()
 
     result = app.test_cli_runner().invoke(

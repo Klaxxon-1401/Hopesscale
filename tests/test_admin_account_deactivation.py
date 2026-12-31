@@ -39,8 +39,7 @@ def test_deactivation_retains_history_and_reactivation_restores_access(app, clie
     deposit = fund_wallet(member, 100_000)
     fund_wallet(downline, 100_000)
     credit_due_returns(user_id=member.id, as_of=now)
-    withdrawal = request_withdrawal(user=member, amount_cents=1500, network="bsc",
-                                    destination_address="0x" + "cd" * 20)
+    withdrawal = request_withdrawal(user=member, amount_cents=1500)
     admin_reject_withdrawal(transaction_id=withdrawal.id, admin_email=admin.email)
     member_id, deposit_ref, withdrawal_ref = member.id, deposit.reference, withdrawal.reference
     admin_client = app.test_client()

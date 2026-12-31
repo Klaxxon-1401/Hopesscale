@@ -1,0 +1,44 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Profile requests · Admin{% endblock %}
+{% block meta_description %}Review member profile change requests.{% endblock %}
+
+{% block app_content %}
+<div class="shell admin-shell">
+  <div class="page-head">
+    <div class="page-head-copy"><span class="eyebrow">Operations / Members</span><h1>Profile requests.</h1><p>Approval applies all requested profile fields to the existing member identity.</p></div>
+    <div class="page-actions"><a class="button button-secondary" href="{{ url_for('admin.users') }}">Back to users</a></div>
+  </div>
+  {% if requests %}
+    {% for item in requests %}
+      {% set member = users_by_id.get(item.user_id) %}
+      <section class="panel" aria-labelledby="profile-request-{{ item.id }}">
+        <div class="panel-head">
+          <div><span class="panel-eyebrow">{{ item.created_at|datetime }} · {{ item.status|capitalize }}</span>
+            <h2 id="profile-request-{{ item.id }}">{{ member.full_name if member else "Unavailable member" }}</h2>
+            {% if member %}<p>{{ member.email }} · {{ member.mobile_number or "No mobile on record" }}</p>{% endif %}
+          </div>
+        </div>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Field</th><th>Current when requested</th><th>Requested</th></tr></thead>
+          <tbody>
+            <tr><td>Name</td><td>{{ item.original_full_name }}</td><td>{{ item.requested_full_name }}</td></tr>
+            <tr><td>Email / login</td><td>{{ item.original_email }}</td><td>{{ item.requested_email }}</td></tr>
+            <tr><td>Mobile</td><td>{{ item.original_mobile_number or "—" }}</td><td>{{ item.requested_mobile_number }}</td></tr>
+          </tbody>
+        </table></div>
+        {% if item.status == "pending" %}
+          <form method="post" action="{{ url_for('admin.decide_profile_change', request_id=item.id) }}" class="user-edit-form">
+            {{ form.hidden_tag() }}
+            <div class="field">{{ form.decision.label(class="field-label") }}{{ form.decision(class="field-input") }}</div>
+            <div class="field">{{ form.review_note.label(class="field-label") }}{{ form.review_note(class="field-input", maxlength="500", placeholder="Optional") }}</div>
+            <div class="form-actions">{{ form.submit(class="button button-primary") }}</div>
+          </form>
+        {% else %}
+          <p>Reviewed {{ item.reviewed_at|datetime }}{% if item.review_note %}: {{ item.review_note }}{% endif %}</p>
+        {% endif %}
+      </section>
+    {% endfor %}
+  {% else %}<section class="panel"><p>There are no profile change requests.</p></section>{% endif %}
+</div>
+{% endblock %}

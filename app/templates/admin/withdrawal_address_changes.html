@@ -1,0 +1,45 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Withdrawal address requests · Admin{% endblock %}
+{% block meta_description %}Review verified member withdrawal address changes.{% endblock %}
+
+{% block app_content %}
+<div class="shell admin-shell">
+  <div class="page-head">
+    <div class="page-head-copy"><span class="eyebrow">Operations / Withdrawals</span><h1>Withdrawal addresses.</h1><p>Only OTP-verified address changes appear here. A member’s current address stays active until approval.</p></div>
+    <div class="page-actions"><a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">Back to wallet review</a></div>
+  </div>
+  {% if requests %}
+    {% for item in requests %}
+      {% set member = users_by_id.get(item.user_id) %}
+      <section class="panel" aria-labelledby="address-request-{{ item.id }}">
+        <div class="panel-head">
+          <div>
+            <span class="panel-eyebrow">{{ item.created_at|datetime }} · {{ item.status|capitalize }}</span>
+            <h2 id="address-request-{{ item.id }}">{{ member.full_name if member else "Unavailable member" }}</h2>
+            {% if member %}<p>{{ member.email }} · Member ID {{ member.referral_code }}</p>{% endif %}
+          </div>
+        </div>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Current active destination</th><th>OTP-verified proposed destination</th></tr></thead>
+          <tbody><tr>
+            <td>{{ networks.get(item.current_network, item.current_network|title) }}<br><code>{{ item.current_address }}</code></td>
+            <td>{{ networks.get(item.proposed_network, item.proposed_network|title) }}<br><code>{{ item.proposed_address }}</code></td>
+          </tr></tbody>
+        </table></div>
+        <p class="panel-note">Member verified the proposed destination by email OTP at {{ item.otp_verified_at|datetime }}.</p>
+        {% if item.status == "pending" %}
+          <form method="post" action="{{ url_for('admin.decide_withdrawal_address_change', request_id=item.id) }}" class="user-edit-form">
+            {{ form.hidden_tag() }}
+            <div class="field">{{ form.decision.label(class="field-label") }}{{ form.decision(class="field-input") }}</div>
+            <div class="field">{{ form.rejection_reason.label(class="field-label") }}{{ form.rejection_reason(class="field-input", rows="3", maxlength="500", placeholder="Required when rejecting") }}</div>
+            <div class="form-actions">{{ form.submit(class="button button-primary") }}</div>
+          </form>
+        {% else %}
+          <p>Reviewed {{ item.reviewed_at|datetime }} by {{ users_by_id.get(item.reviewed_by_id).email if users_by_id.get(item.reviewed_by_id) else "administrator" }}{% if item.rejection_reason %}. Reason: {{ item.rejection_reason }}{% endif %}</p>
+        {% endif %}
+      </section>
+    {% endfor %}
+  {% else %}<section class="panel"><p>There are no OTP-verified address change requests.</p></section>{% endif %}
+</div>
+{% endblock %}

@@ -99,9 +99,8 @@ def test_ensure_demo_accounts_preserves_balances(app):
     assert seed_demo() is True
     alex = db.session.scalar(select(User).where(User.email == "alex@hopesscale.test"))
     before = alex.wallet.available_balance_cents
-    assert before > 0
-
+    pending = alex.wallet.pending_withdrawal_cents
     ensure_demo_accounts()
-
     db.session.refresh(alex.wallet)
     assert alex.wallet.available_balance_cents == before
+    assert alex.wallet.pending_withdrawal_cents == pending

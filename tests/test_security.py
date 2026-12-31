@@ -73,7 +73,10 @@ def test_csrf_token_round_trip(app, client):
     finally:
         app.config["WTF_CSRF_ENABLED"] = False
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/dashboard")
+    assert response.headers["Location"].endswith("/verify-email")
+    from .conftest import complete_email_otp
+    verified = complete_email_otp(client, user.email)
+    assert verified.headers["Location"].endswith("/dashboard")
 
 
 def test_production_configuration_fails_closed(monkeypatch):

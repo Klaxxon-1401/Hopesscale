@@ -35,6 +35,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "status IN ('active', 'suspended')", name="user_status"
         ),
         Index("ix_users_tenant_created", "tenant_id", "created_at"),
+        Index("uq_users_mobile_number", "mobile_number", unique=True),
         UniqueConstraint("id", "tenant_id", name="uq_user_id_tenant"),
     )
 
@@ -51,6 +52,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(16), default="finpulse", server_default="finpulse", nullable=False
     )
     last_login_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    mobile_number: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 

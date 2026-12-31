@@ -47,6 +47,20 @@ def is_valid_referral_code(value: str) -> bool:
     return bool(_REFERRAL_RE.fullmatch(value or ""))
 
 
+def normalize_mobile_number(value: str | None) -> str:
+    """Normalize formatted international input to a conservative E.164 value."""
+    raw = (value or "").strip()
+    if not raw or any(char not in "+0123456789 ()-." for char in raw):
+        return ""
+    compact = "".join(char for char in raw if char.isdigit() or char == "+")
+    if compact.count("+") != 1 or not compact.startswith("+"):
+        return ""
+    digits = compact[1:]
+    if not 8 <= len(digits) <= 15 or digits.startswith("0"):
+        return ""
+    return "+" + digits
+
+
 def parse_money_to_cents(value: object) -> int:
     """Parse a user-supplied decimal amount without float arithmetic.
 

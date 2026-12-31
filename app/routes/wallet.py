@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app, flash, g, redirect, render_template, url_for
+import uuid
+
+from flask import Blueprint, current_app, flash, g, redirect, render_template, session, url_for
 from sqlalchemy import select
 
 from ..constants import WITHDRAWAL_REQUEST_DAYS
 from ..extensions import db, limiter
 from ..utils import add_months, utc_today
-from ..forms import DepositForm, WithdrawalForm, SpotWithdrawalForm
-from ..models import Transaction, User
+from ..forms import (
+    DepositForm, WithdrawalForm, SpotWithdrawalForm,
+    WithdrawalAddressForm, WithdrawalAddressOTPForm,
+)
+from ..models import Transaction, User, WithdrawalAddressChangeRequest
 from ..security import login_required
 from ..services.errors import ServiceError
 from ..services.payments import available_deposit_addresses
@@ -20,6 +25,12 @@ from ..services.wallet import (
     maximum_gross_withdrawal_cents,
     eligible_earnings_summary,
 )
+from ..services.email_otp import OTPError, issue_challenge, verify_challenge
+from ..services.withdrawal_addresses import (
+    active_withdrawal_address,
+    begin_address_verification,
+    complete_address_verification,
+)
 
 wallet_bp = Blueprint("wallet", __name__, url_prefix="/wallet")
 
@@ -29,6 +40,7 @@ def _wallet_context(
     deposit_form: DepositForm | None = None,
     withdrawal_form: WithdrawalForm | None = None,
     spot_form: SpotWithdrawalForm | None = None,
+    withdrawal_address_form: WithdrawalAddressForm | None = None,
 ) -> dict:
     pending_deposits = _query_transactions(g.user, kind="deposit")
     pending_withdrawals = _query_transactions(g.user, kind="withdrawal")
@@ -43,6 +55,21 @@ def _wallet_context(
     )
     maximum_gross = maximum_gross_withdrawal_cents(totals["available_cents"])
     addresses = available_deposit_addresses()
+    withdrawal_address = active_withdrawal_address(g.user)
+    address_change_history = list(
+        db.session.scalars(
+            select(WithdrawalAddressChangeRequest)
+            .where(
+                WithdrawalAddressChangeRequest.tenant_id == g.user.tenant_id,
+                WithdrawalAddressChangeRequest.user_id == g.user.id,
+            )
+            .order_by(WithdrawalAddressChangeRequest.created_at.desc())
+            .limit(20)
+        ).all()
+    )
+    pending_address_change = next(
+        (item for item in address_change_history if item.status == "pending"), None
+    )
     if deposit_form is None:
         deposit_form = DepositForm(network="")
     return {
@@ -60,6 +87,10 @@ def _wallet_context(
         "pending_deposits": pending_deposits,
         "pending_withdrawals": pending_withdrawals,
         "recent_transactions": recent,
+        "withdrawal_address": withdrawal_address,
+        "address_change_history": address_change_history,
+        "pending_address_change": pending_address_change,
+        "withdrawal_address_form": withdrawal_address_form or WithdrawalAddressForm(),
         "active_page": "wallet",
     }
 
@@ -137,7 +168,6 @@ def _submit_withdrawal(bucket: str):
         try:
             request_withdrawal(
                 user=g.user, amount_cents=form.amount.cents,
-                network=form.network.data, destination_address=form.destination_address.data,
                 bucket=bucket, request_token=form.request_token.data,
             )
         except ServiceError as exc:
@@ -147,3 +177,117 @@ def _submit_withdrawal(bucket: str):
             return redirect(url_for("wallet.index"))
     context = _wallet_context(spot_form=form) if bucket == "spot" else _wallet_context(withdrawal_form=form)
     return render_template("wallet/index.html", **context), 400
+
+
+def _start_address_otp(operation: str):
+    form = WithdrawalAddressForm()
+    if form.validate_on_submit():
+        try:
+            challenge, context = begin_address_verification(
+                user=g.user,
+                operation=operation,
+                network=form.network.data,
+                address=form.address.data,
+            )
+        except ServiceError as exc:
+            flash(exc.message, "error")
+        else:
+            session["withdrawal_address_challenge_id"] = str(challenge.id)
+            session["withdrawal_address_operation"] = operation
+            session["withdrawal_address_network"] = form.network.data
+            session["withdrawal_address_value"] = form.address.data.strip()
+            session["withdrawal_address_context"] = context
+            flash("A verification code was sent to your verified email address.", "success")
+            return redirect(url_for("wallet.verify_withdrawal_address"))
+    return render_template(
+        "wallet/index.html", **_wallet_context(withdrawal_address_form=form)
+    ), 400
+
+
+@wallet_bp.post("/withdrawal-address/register")
+@login_required
+@limiter.limit("5 per hour", methods=["POST"])
+def register_withdrawal_address():
+    return _start_address_otp("register")
+
+
+@wallet_bp.post("/withdrawal-address/change")
+@login_required
+@limiter.limit("5 per hour", methods=["POST"])
+def request_withdrawal_address_change():
+    return _start_address_otp("change")
+
+
+def _address_verification_context() -> tuple[uuid.UUID, str, str, str, str] | None:
+    try:
+        challenge_id = uuid.UUID(str(session.get("withdrawal_address_challenge_id")))
+    except (TypeError, ValueError):
+        return None
+    operation = session.get("withdrawal_address_operation")
+    network = session.get("withdrawal_address_network")
+    address = session.get("withdrawal_address_value")
+    context = session.get("withdrawal_address_context")
+    if operation not in {"register", "change"} or not all(
+        isinstance(value, str) and value for value in (network, address, context)
+    ):
+        return None
+    return challenge_id, operation, network, address, context
+
+
+@wallet_bp.route("/withdrawal-address/verify", methods=["GET", "POST"])
+@login_required
+@limiter.limit("10 per hour", methods=["POST"])
+def verify_withdrawal_address():
+    pending = _address_verification_context()
+    if pending is None:
+        flash("Start address verification from your wallet page.", "warning")
+        return redirect(url_for("wallet.index"))
+    challenge_id, operation, network, address, context = pending
+    form = WithdrawalAddressOTPForm()
+    if form.validate_on_submit():
+        try:
+            user = verify_challenge(
+                challenge_id, "withdrawal", form.code.data, context=context
+            )
+            if user.id != g.user.id or user.tenant_id != g.user.tenant_id:
+                raise OTPError("This verification code belongs to another account.")
+            complete_address_verification(
+                user=user,
+                operation=operation,
+                network=network,
+                address=address,
+                challenge_id=challenge_id,
+            )
+        except (OTPError, ServiceError) as exc:
+            flash(exc.message if isinstance(exc, ServiceError) else str(exc), "error")
+        else:
+            for key in tuple(session):
+                if key.startswith("withdrawal_address_"):
+                    session.pop(key, None)
+            if operation == "register":
+                flash("Your withdrawal address is verified and active.", "success")
+            else:
+                flash("Your verified address change is awaiting administrator review.", "success")
+            return redirect(url_for("wallet.index"))
+    return render_template("wallet/verify_withdrawal_address.html", form=form, active_page="wallet")
+
+
+@wallet_bp.post("/withdrawal-address/resend")
+@login_required
+@limiter.limit("5 per hour", methods=["POST"])
+def resend_withdrawal_address_otp():
+    pending = _address_verification_context()
+    if pending is None:
+        flash("Start address verification from your wallet page.", "warning")
+        return redirect(url_for("wallet.index"))
+    challenge_id, _operation, _network, _address, context = pending
+    try:
+        challenge = issue_challenge(
+            g.user, "withdrawal", resend_challenge_id=challenge_id, context=context
+        )
+    except OTPError as exc:
+        flash(str(exc), "error")
+    else:
+        session["withdrawal_address_challenge_id"] = str(challenge.id)
+        flash("A new verification code was sent to your verified email address.", "success")
+    return redirect(url_for("wallet.verify_withdrawal_address"))

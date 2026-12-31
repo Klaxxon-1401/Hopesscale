@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..extensions import db
 from ..models import (
@@ -242,6 +242,114 @@ def downline(user, max_levels=5, only_set=None):
             # Only initial sets continue a branch into the next generation.
             frontier.append((member.id, depth + 1, None))
     return result
+
+
+def set_tree(viewer, entry, *, max_levels: int = 5):
+    """Build one owned set's hierarchy in at most five batched level queries.
+
+    The selected set supplies level one. Deeper levels follow only each member's
+    initial set, matching the existing referral-set boundary rules. Inactive
+    memberships remain visible as inactive leaf nodes; they are not traversed.
+    """
+    if entry.tenant_id != viewer.tenant_id:
+        raise ServiceError("That referral set is not available in this workspace.")
+    owner = db.session.scalar(select(User).where(
+        User.id == entry.owner_id, User.tenant_id == viewer.tenant_id,
+    ))
+    if owner is None:
+        raise ServiceError("The referral set owner is not available.")
+    root = {
+        "user": owner,
+        "membership": None,
+        "level": 0,
+        "children": [],
+        "direct_referral_count": 0,
+        "member_count": 0,
+    }
+    if entry.status not in {"approved", "suspended"}:
+        return root
+
+    try:
+        max_levels = min(5, max(0, int(max_levels)))
+    except (TypeError, ValueError):
+        max_levels = 5
+    seen = {owner.id}
+    frontier = [root]
+    for level in range(1, max_levels + 1):
+        owner_ids = [node["user"].id for node in frontier if node["membership"] is None
+                     or node["membership"].active]
+        if not owner_ids:
+            break
+        query = select(User, ReferralMembership, ReferralLevelSet).join(
+            ReferralMembership, ReferralMembership.user_id == User.id
+        ).join(ReferralLevelSet, ReferralLevelSet.id == ReferralMembership.level_set_id).where(
+            User.tenant_id == viewer.tenant_id,
+            ReferralMembership.tenant_id == viewer.tenant_id,
+            ReferralLevelSet.tenant_id == viewer.tenant_id,
+            ReferralLevelSet.owner_id.in_(owner_ids),
+            ReferralLevelSet.status.in_(("approved", "suspended")),
+        )
+        if level == 1:
+            query = query.where(ReferralLevelSet.id == entry.id)
+        else:
+            query = query.where(ReferralLevelSet.is_initial.is_(True))
+        rows = db.session.execute(query.order_by(
+            ReferralMembership.created_at, ReferralMembership.id
+        )).all()
+        parent_by_id = {node["user"].id: node for node in frontier}
+        next_frontier = []
+        for member, membership, _member_set in rows:
+            if member.id in seen:
+                continue
+            parent = parent_by_id.get(_member_set.owner_id)
+            if parent is None:
+                continue
+            seen.add(member.id)
+            node = {
+                "user": member,
+                "membership": membership,
+                "level": level,
+                "children": [],
+                "direct_referral_count": 0,
+                "member_count": 0,
+            }
+            parent["children"].append(node)
+            root["member_count"] += 1
+            next_frontier.append(node)
+        for node in frontier:
+            node["direct_referral_count"] = len(node["children"])
+        frontier = next_frontier
+    for node in frontier:
+        node["direct_referral_count"] = len(node["children"])
+
+    # Counts describe active direct members of the selected branch's set for
+    # the root and of each descendant's initial set, including beyond level 5.
+    nodes = [root]
+    pending = list(root["children"])
+    while pending:
+        node = pending.pop()
+        nodes.append(node)
+        pending.extend(node["children"])
+    initial_sets = db.session.execute(select(
+        ReferralLevelSet.owner_id, ReferralLevelSet.id
+    ).where(
+        ReferralLevelSet.tenant_id == viewer.tenant_id,
+        ReferralLevelSet.owner_id.in_([node["user"].id for node in nodes]),
+        ReferralLevelSet.is_initial.is_(True),
+    )).all()
+    count_set_ids = {entry.id, *(set_id for _owner_id, set_id in initial_sets)}
+    counts = dict(db.session.execute(select(
+        ReferralMembership.level_set_id, func.count(ReferralMembership.id)
+    ).where(
+        ReferralMembership.tenant_id == viewer.tenant_id,
+        ReferralMembership.level_set_id.in_(count_set_ids),
+        ReferralMembership.active.is_(True),
+    ).group_by(ReferralMembership.level_set_id)).all()) if count_set_ids else {}
+    initial_by_owner = {owner_id: set_id for owner_id, set_id in initial_sets}
+    for node in nodes:
+        set_id = entry.id if node is root else initial_by_owner.get(node["user"].id)
+        node["direct_referral_count"] = int(counts.get(set_id, 0)) if set_id else 0
+    return root
 
 def lock_deposit_wallets(user, deposit):
     """Lock every affected wallet in one order before any deposit credit."""

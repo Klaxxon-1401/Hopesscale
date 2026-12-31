@@ -18,8 +18,14 @@
     <div class="signup-identity-fields">
       <div class="form-split">
         {{ field(form.full_name, label="Full name (Required)", placeholder="Jordan Lee", autocomplete="name") }}
-        {{ field(form.email, label="Email address (Required)", placeholder="you@example.com", autocomplete="email", inputmode="email") }}
+        <div class="field{% if form.mobile_number.errors %} has-error{% endif %}">
+          <label class="field-label" for="{{ form.mobile_number.id }}">Mobile Number</label>
+          {{ form.mobile_number(class="field-input", placeholder="Enter mobile number", autocomplete="tel", inputmode="tel", maxlength="32", required=true) }}
+          {% for error in form.mobile_number.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
+        </div>
       </div>
+
+      {{ field(form.email, label="Email address (Required)", placeholder="you@example.com", autocomplete="email", inputmode="email") }}
 
       <div class="field{% if form.password.errors %} has-error{% endif %}">
         <div class="field-label-row">

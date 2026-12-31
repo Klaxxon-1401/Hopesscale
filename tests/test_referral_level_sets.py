@@ -104,12 +104,15 @@ def test_legacy_referral_code_resolves_and_registers_attribution(app, client):
     response = client.post("/signup", data={
         "full_name": "Legacy Invitee",
         "email": "legacy-invitee@example.com",
+        "mobile_number": "+919876543210",
         "password": DEFAULT_PASSWORD,
         "confirm_password": DEFAULT_PASSWORD,
         "referral_code": legacy_code,
         "accept_terms": "y",
     })
     assert response.status_code == 302
+    from .conftest import complete_email_otp
+    complete_email_otp(client, "legacy-invitee@example.com")
     invitee = db.session.scalar(select(User).where(User.email == "legacy-invitee@example.com"))
     membership = db.session.scalar(select(ReferralMembership).where(
         ReferralMembership.user_id == invitee.id))

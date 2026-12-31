@@ -52,10 +52,8 @@ def test_multiple_accounts_settle_independently_into_shared_wallet(app, monkeypa
     eligibility = eligible_earnings_summary(user)
     assert eligibility["spot_available_cents"] == 15_000
     assert eligibility["scheduled_available_cents"] == sum(expected.values())
-    request_withdrawal(user=user, amount_cents=1_000, bucket="spot", network="bsc",
-        destination_address="0x" + "cd" * 20)
-    request_withdrawal(user=user, amount_cents=1_500, bucket="scheduled", network="bsc",
-        destination_address="0x" + "cd" * 20)
+    request_withdrawal(user=user, amount_cents=1_000, bucket="spot")
+    request_withdrawal(user=user, amount_cents=1_500, bucket="scheduled")
     with Session(db.engine) as fresh:
         assert fresh.scalar(select(func.count()).select_from(User).where(User.id == user_id)) == 1
         assert fresh.scalar(select(func.count()).select_from(Wallet).where(Wallet.user_id == user_id)) == 1

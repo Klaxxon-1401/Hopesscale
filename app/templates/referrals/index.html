@@ -3,6 +3,39 @@
 {% from "components/invite_share.html" import invite_share_card %}
 {% from "components/ledger.html" import transaction_row, status_badge with context %}
 
+{% macro member_tree_node(node) %}
+<li class="referral-tree-item">
+  <details class="referral-tree-branch">
+    <summary>
+      <span class="referral-tree-level">Level {{ node.level }}</span>
+      <strong>{{ node.user.private_name }}</strong>
+      <span class="referral-tree-code">{{ node.user.referral_code }}</span>
+      <span class="referral-tree-count">{{ node.direct_referral_count }} direct</span>
+    </summary>
+    <div class="referral-tree-details">
+      <dl class="referral-tree-meta">
+        <div><dt>Member ID</dt><dd>{{ node.user.referral_code }}</dd></div>
+        <div><dt>Registered</dt><dd>{{ node.user.created_at|date("%d %b %Y") }}</dd></div>
+        <div><dt>Account status</dt><dd>{{ node.user.status|title }}</dd></div>
+        <div><dt>Referral membership</dt><dd>{{ "Active" if node.membership.active else "Inactive" }}</dd></div>
+        <div><dt>Direct referrals</dt><dd>{{ node.direct_referral_count }}</dd></div>
+      </dl>
+      {% if node.children %}
+      <ul class="referral-tree-list">
+        {% for child in node.children %}{{ member_tree_node(child) }}{% endfor %}
+      </ul>
+      {% elif node.level < 5 and node.membership.active %}
+      <p class="referral-tree-empty">No direct referrals at Level {{ node.level + 1 }}.</p>
+      {% elif not node.membership.active %}
+      <p class="referral-tree-empty">This inactive membership does not extend the displayed referral path.</p>
+      {% else %}
+      <p class="referral-tree-empty">The five-level display limit has been reached.</p>
+      {% endif %}
+    </div>
+  </details>
+</li>
+{% endmacro %}
+
 {% block title %}Affiliate network · Hopesscale{% endblock %}
 
 {% block app_content %}
@@ -96,40 +129,49 @@
           <span class="panel-eyebrow">Network</span>
           <h2>People by level</h2>
         </div>
-        <span class="panel-count">{{ overview.downline_count }}</span>
+        <span class="panel-count">{{ referral_tree.member_count if referral_tree else 0 }}</span>
       </div>
+      <p class="panel-note">Choose one referral set to view its independent hierarchy. Each branch is expandable on its own.</p>
+      {% if referral_sets %}
+      <form class="referral-tree-picker" method="get" action="{{ url_for('referrals.index') }}">
+        <label for="member-referral-set">Referral set</label>
+        <select id="member-referral-set" name="set_id">
+          {% for item in referral_sets %}
+          <option value="{{ item.id }}" {% if selected_referral_set and item.id == selected_referral_set.id %}selected{% endif %}>
+            {{ "Initial" if item.is_initial else "Additional" }} · {{ item.status|title }}{% if item.code %} · {{ item.code }}{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <button class="button button-secondary" type="submit">View this tree</button>
+      </form>
+      {% endif %}
 
-      {% if overview.members %}
-      <div class="downline-levels">
-        {% for level in overview.by_level %}
-        <div class="downline-group">
-          <div class="downline-head">
-            <span class="downline-tag">L{{ level.level }}</span>
-              <strong>Level {{ level.level }}</strong>
-            <span>{{ level.rate_percent }} · {{ level.members }} people</span>
+      {% if referral_tree %}
+      {% set root = referral_tree %}
+      <div class="referral-tree" aria-label="Five-level referral tree">
+        <section class="referral-tree-root">
+          <span class="referral-tree-level">Set owner · root</span>
+          <strong>{{ root.user.private_name }}</strong>
+          <span>Member ID {{ root.user.referral_code }}</span>
+          <div class="referral-tree-meta">
+            <span>Registered {{ root.user.created_at|date("%d %b %Y") }}</span>
+            <span>Account {{ root.user.status|title }}</span>
+            <span>Membership Owner</span>
+            <span>{{ root.direct_referral_count }} direct referrals in this set</span>
           </div>
-          {% if level_members[level.level] %}
-          <div class="downline-members">
-            {% for member in level_members[level.level] %}
-            <div class="member-row">
-              <span class="member-avatar">{{ member.user.initials }}</span>
-              <div class="member-copy">
-                <strong>{{ member.user.private_name }}</strong>
-                <span>Joined {{ member.joined_at|date("%b %Y") }}</span>
-              </div>
-              <div class="member-metric"><span>Account value</span><strong>{{ member.portfolio_cents|money }}</strong></div>
-              <div class="member-metric"><span>Referral credits</span><strong>{{ member.earned_from_member_cents|money }}</strong></div>
-            </div>
-            {% endfor %}
-          </div>
-          {% else %}
-          <p class="downline-empty">No members at this level yet.</p>
-          {% endif %}
-        </div>
-        {% endfor %}
+        </section>
+        {% if root.children %}
+        <ul class="referral-tree-list">
+          {% for node in root.children %}{{ member_tree_node(node) }}{% endfor %}
+        </ul>
+        {% elif selected_referral_set.status in ["approved", "suspended"] %}
+        <p class="downline-empty">No members in Level 1 of this set yet.</p>
+        {% else %}
+        <p class="downline-empty">This set has no active tree while it is {{ selected_referral_set.status }}.</p>
+        {% endif %}
       </div>
       {% else %}
-        {{ empty_state("Your network is waiting", "Share your invite link. When someone joins and an admin verifies their deposit, your tier’s commission is added to your wallet.", "Preview invite sign-up", url_for('public.referral_link', referral_id=current_user.referral_code), "users") }}
+        {{ empty_state("Your network is waiting", "Share your referral-set code. When someone joins and an admin verifies their deposit, eligible commissions are credited to your wallet.", "Preview invite sign-up", url_for('public.referral_link', referral_id=current_user.referral_code), "users") }}
       {% endif %}
     </section>
   </div>

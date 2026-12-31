@@ -19,6 +19,7 @@ from ..utils import (
     clean_text,
     is_valid_email,
     normalize_email,
+    normalize_mobile_number,
     normalize_referral_code,
     slugify,
 )
@@ -87,6 +88,7 @@ def register_user(
     referral_code: str,
     tier_code: str = "finpulse",
     user_agent: str | None = None,
+    mobile_number: str | None = None,
 ) -> RegistrationResult:
     """Create a user, an isolated workspace or invited membership, and a wallet.
 
@@ -101,6 +103,15 @@ def register_user(
     name = _normalize_name(full_name)
     if tier_code not in TIERS:
         raise ServiceError("Choose one of the available account tiers.")
+    normalized_mobile = normalize_mobile_number(mobile_number) if mobile_number else None
+    if mobile_number and not normalized_mobile:
+        raise ServiceError("Enter a valid international mobile number, including country code.")
+    if normalized_mobile:
+        # Coordinate with profile approvals while the active schema's declared
+        # global mobile unique index is blocked by pre-existing duplicate data.
+        list(db.session.scalars(select(Tenant.id).order_by(Tenant.id).with_for_update()).all())
+        if db.session.scalar(select(User.id).where(User.mobile_number == normalized_mobile)):
+            raise ServiceError("An account with this mobile number already exists.")
 
     if db.session.scalar(select(User.id).where(User.email == normalized_email)):
         raise ServiceError("An account with that email already exists.")
@@ -128,6 +139,7 @@ def register_user(
         full_name=name,
         role="investor" if joined else "owner",
         tier_code=tier_code,
+        mobile_number=normalized_mobile,
         referral_code=_unique_referral_code(),
     )
     user.set_password(password)

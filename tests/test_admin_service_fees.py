@@ -34,8 +34,7 @@ def funded_member(app, monkeypatch):
 
 def withdraw(member, amount):
     return request_withdrawal(
-        user=member, amount_cents=amount, network="bsc",
-        destination_address="0x" + "cd" * 20,
+        user=member, amount_cents=amount,
     )
 
 

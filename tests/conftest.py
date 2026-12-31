@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import Transaction, User
+from app.models import EmailOTPChallenge, Transaction, User, WithdrawalAddress
 from app.services.auth import register_user
+from app.models.base import utcnow
 
 DEFAULT_PASSWORD = "CorrectHorse!2026"
 
@@ -68,6 +70,7 @@ def make_user(
     workspace_name: str = "Test Workspace",
     referrer: User | None = None,
     password: str = DEFAULT_PASSWORD,
+    with_withdrawal_address: bool = True,
 ) -> User:
     """Register a user directly through the service layer.
 
@@ -81,6 +84,31 @@ def make_user(
         workspace_name=workspace_name,
         referral_code=referrer.referral_code if referrer else "",
     )
+    if with_withdrawal_address:
+        now = utcnow()
+        challenge = EmailOTPChallenge(
+            tenant_id=result.user.tenant_id,
+            user_id=result.user.id,
+            purpose="withdrawal",
+            code_digest="0" * 64,
+            issued_at=now,
+            expires_at=now + timedelta(minutes=10),
+            attempt_count=0,
+            max_attempts=5,
+            consumed_at=now,
+        )
+        db.session.add(challenge)
+        db.session.flush()
+        db.session.add(WithdrawalAddress(
+            tenant_id=result.user.tenant_id,
+            user_id=result.user.id,
+            network="bsc",
+            address="0x" + result.user.id.hex + "0" * 8,
+            status="active",
+            verified_at=now,
+            verification_challenge_id=challenge.id,
+        ))
+        db.session.commit()
     return result.user
 
 
@@ -97,9 +125,21 @@ def fund_wallet(user: User, cents: int) -> Transaction:
     return demo_confirm_deposit(user=user, transaction_id=request.id)
 
 
-def login(client, email: str, password: str = DEFAULT_PASSWORD):
-    return client.post(
+def login(client, email: str, password: str = DEFAULT_PASSWORD, *, next_target: str | None = None):
+    data = {"email": email, "password": password}
+    if next_target is not None:
+        data["next"] = next_target
+    response = client.post(
         "/login",
-        data={"email": email, "password": password},
+        data=data,
         follow_redirects=False,
     )
+    if response.status_code == 302 and response.headers.get("Location", "").endswith("/verify-email"):
+        code = client.application.extensions["email_otp_test_outbox"][email]
+        return client.post("/verify-email", data={"code": code}, follow_redirects=False)
+    return response
+
+
+def complete_email_otp(client, email: str):
+    code = client.application.extensions["email_otp_test_outbox"][email]
+    return client.post("/verify-email", data={"code": code}, follow_redirects=False)

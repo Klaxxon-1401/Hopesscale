@@ -1,0 +1,24 @@
+{% extends "layouts/auth.html" %}
+{% from "components/ui.html" import icon %}
+
+{% block title %}Verify your email · Hopesscale{% endblock %}
+
+{% block auth_content %}
+<div class="auth-heading">
+  <span class="eyebrow"><span class="eyebrow-line"></span> Email verification</span>
+  <h1>Check your inbox</h1>
+  <p>Enter the six-digit code we sent. It expires in 10 minutes.</p>
+</div>
+<form class="auth-form" method="post" action="{{ url_for('auth.verify_email') }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label class="field-label" for="code">Verification code</label>
+    <input class="field-input" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" minlength="6" required>
+  </div>
+  <button class="button button-primary button-full button-large auth-submit" type="submit"><span>Verify email</span>{{ icon("arrow-right", 17) }}</button>
+</form>
+<form method="post" action="{{ url_for('auth.resend_email_otp') }}" class="auth-switch">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="button button-ghost" type="submit">Resend code</button>
+</form>
+{% endblock %}

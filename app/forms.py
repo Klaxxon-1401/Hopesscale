@@ -17,6 +17,7 @@ from wtforms import (
     PasswordField,
     SelectField,
     StringField,
+    TextAreaField,
     SubmitField,
 )
 from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, ValidationError
@@ -24,7 +25,7 @@ from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, V
 from .constants import ACCOUNT_DEPOSIT_CENTS, ACCOUNT_DEPOSIT_ERROR, NETWORK_CHOICES, TIER_CHOICES
 from .services.payments import validate_tx_hash, validate_wallet_address
 from .services.errors import ServiceError
-from .utils import is_valid_referral_code, normalize_referral_code, parse_money_to_cents
+from .utils import is_valid_referral_code, normalize_referral_code, normalize_mobile_number, parse_money_to_cents
 
 
 def _strip(value: str | None) -> str:
@@ -65,6 +66,12 @@ class SignupForm(FlaskForm):
         filters=[_strip],
         validators=[DataRequired(), Email(), Length(max=255)],
     )
+    mobile_number = StringField(
+        "Mobile number",
+        default="+91 ",
+        filters=[_strip],
+        validators=[DataRequired(message="Enter your mobile number."), Length(max=32)],
+    )
     password = PasswordField(
         "Password",
         validators=[
@@ -98,6 +105,10 @@ class SignupForm(FlaskForm):
         normalized = normalize_referral_code(field.data)
         if normalized and not is_valid_referral_code(normalized):
             raise ValidationError("Enter a valid referral code.")
+
+    def validate_mobile_number(self, field) -> None:
+        if not field.data:
+            raise ValidationError("Enter a valid international mobile number, including country code.")
 
 
 class LoginForm(FlaskForm):
@@ -135,6 +146,34 @@ class ResetPasswordForm(FlaskForm):
         ],
     )
     submit = SubmitField("Update password")
+
+
+class ProfileChangeRequestForm(FlaskForm):
+    """A complete proposed profile snapshot reviewed as one decision."""
+
+    full_name = StringField(
+        "Full name", filters=[_strip], validators=[DataRequired(), Length(min=2, max=80)]
+    )
+    email = StringField(
+        "Email address", filters=[_strip], validators=[DataRequired(), Email(), Length(max=255)]
+    )
+    mobile_number = StringField(
+        "Mobile number", filters=[_strip], validators=[DataRequired(), Length(max=32)]
+    )
+    submit = SubmitField("Submit profile change request")
+
+    def validate_mobile_number(self, field) -> None:
+        if not normalize_mobile_number(field.data):
+            raise ValidationError("Enter a valid international mobile number, including country code.")
+
+
+class ProfileChangeDecisionForm(FlaskForm):
+    decision = SelectField(
+        "Decision", choices=[("approved", "Approve all requested changes"), ("rejected", "Reject request")],
+        validators=[DataRequired()],
+    )
+    review_note = StringField("Review note", filters=[_strip], validators=[Optional(), Length(max=500)])
+    submit = SubmitField("Record decision")
 
 
 class AdminUserForm(FlaskForm):
@@ -229,18 +268,8 @@ class WithdrawalForm(FlaskForm):
         filters=[_strip],
         validators=[DataRequired()],
     )
-    network = SelectField(
-        "Network",
-        choices=[("", "Choose a network"), *NETWORK_CHOICES],
-        validators=[DataRequired()],
-    )
-    destination_address = StringField(
-        "Destination wallet address",
-        filters=[_strip],
-        validators=[DataRequired(), Length(min=20, max=128)],
-    )
     acknowledge = BooleanField(
-        "I confirm the amount and destination address are correct",
+        "I confirm the amount and my registered withdrawal address",
         validators=[DataRequired(message="Please confirm the withdrawal details.")],
     )
     submit = SubmitField("Request withdrawal")
@@ -256,18 +285,59 @@ class WithdrawalForm(FlaskForm):
             minimum=current_app.config["WITHDRAWAL_MIN_CENTS"],
         )(self, field)
 
-    def validate_destination_address(self, field) -> None:
+class SpotWithdrawalForm(WithdrawalForm):
+    """Spot bonuses have no scheduled withdrawal minimum."""
+
+    def validate_amount(self, field) -> None:
+        _money_range(minimum=1)(self, field)
+
+
+class WithdrawalAddressForm(FlaskForm):
+    network = SelectField(
+        "Network", choices=[("", "Choose a network"), *NETWORK_CHOICES],
+        validators=[DataRequired()],
+    )
+    address = StringField(
+        "Wallet address", filters=[_strip], validators=[DataRequired(), Length(min=20, max=128)]
+    )
+    submit = SubmitField("Continue to email verification")
+
+    def validate_address(self, field) -> None:
         try:
             validate_wallet_address(field.data, self.network.data)
         except ServiceError as exc:
             raise ValidationError(exc.message) from exc
 
 
-class SpotWithdrawalForm(WithdrawalForm):
-    """Spot bonuses have no scheduled withdrawal minimum."""
+class WithdrawalAddressOTPForm(FlaskForm):
+    code = StringField(
+        "Email verification code", filters=[_strip],
+        validators=[DataRequired(), Length(min=6, max=6)],
+    )
+    submit = SubmitField("Verify and continue")
 
-    def validate_amount(self, field) -> None:
-        _money_range(minimum=1)(self, field)
+    def validate_code(self, field) -> None:
+        if not field.data.isascii() or not field.data.isdigit():
+            raise ValidationError("Enter the six-digit code sent to your email.")
+
+
+class WithdrawalAddressDecisionForm(FlaskForm):
+    decision = SelectField(
+        "Decision",
+        choices=[("approved", "Approve address change"), ("rejected", "Reject address change")],
+        validators=[DataRequired()],
+    )
+    rejection_reason = TextAreaField(
+        "Rejection reason", filters=[_strip], validators=[Optional(), Length(max=500)]
+    )
+    submit = SubmitField("Record decision")
+
+    def validate(self, extra_validators=None):
+        valid = super().validate(extra_validators=extra_validators)
+        if self.decision.data == "rejected" and not self.rejection_reason.data:
+            self.rejection_reason.errors.append("Enter a reason when rejecting an address change.")
+            valid = False
+        return valid
 
 
 class InvestmentForm(FlaskForm):

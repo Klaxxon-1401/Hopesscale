@@ -1,0 +1,59 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Profile settings · Hopesscale{% endblock %}
+{% block meta_description %}Review your account details and request administrator-approved profile changes.{% endblock %}
+
+{% block app_content %}
+<div class="shell">
+  <div class="page-head">
+    <div class="page-head-copy">
+      <span class="eyebrow">Account settings</span>
+      <h1>Your profile.</h1>
+      <p>Profile details change only after an administrator reviews and approves your request.</p>
+    </div>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><span class="panel-eyebrow">Profile information</span><h2>Request a profile update</h2></div>
+      {% if pending %}<span class="status-badge status-pending">Awaiting review</span>{% endif %}
+    </div>
+    <form method="post" class="user-edit-form" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="field">
+        {{ form.full_name.label(class="field-label") }}
+        {% if pending %}{{ form.full_name(class="field-input", autocomplete="name", readonly=true) }}{% else %}{{ form.full_name(class="field-input", autocomplete="name") }}{% endif %}
+        {% for error in form.full_name.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+      </div>
+      <div class="field">
+        {{ form.email.label(class="field-label") }}
+        {% if pending %}{{ form.email(class="field-input", autocomplete="email", readonly=true) }}{% else %}{{ form.email(class="field-input", autocomplete="email") }}{% endif %}
+        {% for error in form.email.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+      </div>
+      <div class="field">
+        {{ form.mobile_number.label(class="field-label") }}
+        {% if pending %}{{ form.mobile_number(class="field-input", autocomplete="tel", inputmode="tel", readonly=true) }}{% else %}{{ form.mobile_number(class="field-input", autocomplete="tel", inputmode="tel") }}{% endif %}
+        {% for error in form.mobile_number.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+      </div>
+      {% if not pending %}<div class="form-actions">{{ form.submit(class="button button-primary") }}</div>{% endif %}
+      <p class="form-hint">Email is also your login address. Password changes and password resets use the separate password flow.</p>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><div><span class="panel-eyebrow">Request history</span><h2>Previous requests</h2></div></div>
+    {% if requests %}
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Submitted</th><th>Requested details</th><th>Status</th><th>Reviewed</th><th>Administrator note</th></tr></thead>
+        <tbody>{% for item in requests %}<tr>
+          <td>{{ item.created_at|datetime }}</td>
+          <td>{{ item.requested_full_name }}<br><small>{{ item.requested_email }}</small><br><small>{{ item.requested_mobile_number }}</small></td>
+          <td>{{ item.status|capitalize }}</td>
+          <td>{{ item.reviewed_at|datetime if item.reviewed_at else "—" }}</td>
+          <td>{{ item.review_note or "—" }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    {% else %}<p>No profile change requests yet.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

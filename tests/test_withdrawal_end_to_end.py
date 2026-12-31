@@ -78,14 +78,16 @@ def test_member_to_admin_withdrawal(app, client, monkeypatch, bucket, decision):
     gross = 1_000 if bucket == "spot" else 6_000
     prefix = "spot-" if bucket == "spot" else ""
     endpoint = "/wallet/withdraw/spot" if bucket == "spot" else "/wallet/withdraw"
-    form = {prefix + "amount": f"{gross / 100:.2f}", prefix + "network": "bsc",
-            prefix + "destination_address": "0x" + "cd" * 20, prefix + "acknowledge": "y"}
+    form = {prefix + "amount": f"{gross / 100:.2f}", prefix + "acknowledge": "y",
+            prefix + "network": "tron", prefix + "destination_address": "T" + "z" * 33}
     assert client.post(endpoint, data=form).status_code == 302
     withdrawal = db.session.scalar(select(Transaction).where(
         Transaction.user_id == member_id, Transaction.kind == "withdrawal"))
     withdrawal_id = withdrawal.id
     assert withdrawal.details["requested_net_cents"] == gross * 98 // 100
     assert withdrawal.details["service_fee_cents"] == gross * 2 // 100
+    assert withdrawal.details["network"] == "bsc"
+    assert withdrawal.details["destination_address"] == "0x" + member_id.hex + "0" * 8
     cash, spot, scheduled = (10_600, 4_000, 6_600) if bucket == "spot" else (5_600, 5_000, 600)
     check(cash, gross, spot, scheduled, 0, "pending")
     admin_endpoint = f"/admin/withdrawals/{withdrawal_id}/{decision}"

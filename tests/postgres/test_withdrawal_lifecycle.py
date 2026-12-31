@@ -105,8 +105,7 @@ def test_invalid_destination_releases_lock(pg_app, pg_member, pg_snapshot):
         user = db.session.get(User, pg_member[0])
         with pytest.raises(ServiceError):
             wallet_service.request_withdrawal(
-                user=user, amount_cents=5_000, network="bsc",
-                destination_address="invalid", request_token=uuid4().hex,
+                user=user, amount_cents=5_000, request_token=uuid4().hex,
             )
         _assert_clean(pg_app, pg_member, pg_snapshot, before)
 
@@ -142,8 +141,7 @@ def test_matching_token_route_returns_detached_and_releases_lock(
 
     monkeypatch.setattr(wallet_routes, "request_withdrawal", verify_route_call)
     response = client.post("/wallet/withdraw", data={
-        "request_token": token, "amount": "50.00", "network": "bsc",
-        "destination_address": "0x" + "cd" * 20, "acknowledge": "y",
+        "request_token": token, "amount": "50.00", "acknowledge": "y",
     })
     assert response.status_code == 302
     assert len(observed) == 1
