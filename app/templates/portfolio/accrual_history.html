@@ -1,0 +1,58 @@
+{% extends "layouts/app.html" %}
+{% from "components/ui.html" import icon, empty_state %}
+
+{% block title %}Daily Accrual History · Hopesscale{% endblock %}
+
+{% block app_content %}
+<div class="page-head">
+  <div class="page-head-copy">
+    <span class="eyebrow"><span class="eyebrow-line"></span> Portfolio / {{ investment.account_code }}</span>
+    <h1>Daily accrual <em>history.</em></h1>
+    <p>Recorded periods for this investment, including accumulated and settlement status. Forecasts are not included.</p>
+  </div>
+  <div class="page-actions"><a class="button button-secondary" href="{{ url_for('portfolio.index') }}#accounts">{{ icon("arrow-left", 15) }} Back to portfolio</a></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <div><span class="panel-eyebrow">Investment {{ investment.account_code }}</span><h2>{{ investment.principal_cents|money }} principal</h2></div>
+    <span class="status-badge status-{{ 'active' if investment.status == 'active' else 'matured' }}"><span></span>{{ investment.status|capitalize }}</span>
+  </div>
+  {% if pagination.items %}
+  <div class="table-wrap"><table class="data-table investment-accrual-table">
+    <thead><tr><th scope="col">Period start (UTC)</th><th scope="col">Period completed (UTC)</th><th scope="col" class="align-right">Daily amount</th><th scope="col" class="align-right">Running accumulated</th><th scope="col">Settlement status</th></tr></thead>
+    <tbody>
+      {% for item in pagination.items %}
+      {% set accrual = item %}
+      <tr>
+        <td>{{ accrual.period_started_at|date("%b %d, %Y %H:%M") }}</td>
+        <td>{{ accrual.period_ended_at|date("%b %d, %Y %H:%M") }}</td>
+        <td class="align-right">{{ accrual.amount_cents|money }}</td>
+        <td class="align-right">{{ running_totals[accrual.id]|money }}</td>
+        <td>
+          {% if accrual.historical_transaction_id and accrual.historical_transaction_id not in historical_return_ids %}
+            <span class="status-badge status-pending"><span></span>Manual review</span>
+          {% elif accrual.settlement_id or accrual.historical_transaction_id %}
+            <span class="status-badge status-completed"><span></span>Settled</span>
+          {% elif accrual.calculation_version == 'base-calendar-v1:zero-complete' %}
+            <span class="status-badge status-completed"><span></span>Completed · $0.00</span>
+          {% else %}
+            <span class="status-badge status-pending"><span></span>Accumulating</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% if pagination.pages > 1 %}
+  <nav class="pagination" aria-label="Daily accrual history pages">
+    {% if pagination.has_prev %}<a class="pagination-link" href="{{ url_for('portfolio.accrual_history', investment_id=investment.id, page=pagination.prev_num) }}">{{ icon("arrow-left", 14) }} Newer</a>{% else %}<span class="pagination-link is-disabled">{{ icon("arrow-left", 14) }} Newer</span>{% endif %}
+    <span class="pagination-status">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+    {% if pagination.has_next %}<a class="pagination-link" href="{{ url_for('portfolio.accrual_history', investment_id=investment.id, page=pagination.next_num) }}">Older {{ icon("arrow-right", 14) }}</a>{% else %}<span class="pagination-link is-disabled">Older {{ icon("arrow-right", 14) }}</span>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+    {{ empty_state("No recorded accruals", "This investment does not have a recorded daily accrual yet. Estimated future returns are shown separately in the portfolio.", "Back to portfolio", url_for('portfolio.index'), "trend") }}
+  {% endif %}
+</section>
+{% endblock %}

@@ -285,4 +285,8 @@ def test_verified_legacy_monthly_cursor_can_be_reconciled(app, monkeypatch):
     monkeypatch.setattr("app.services.investment_returns.utcnow", lambda: end)
     reconcile_verified_returns(investment_id=investment.id, verified_base_cents=12381, through=end,
         paid_coverage={credit.id: list(range(1, 32))}, unpaid_periods=[], approval_reference="review")
+    from app.services.wallet import eligible_earnings_summary
+    from app.services.financial_display import credited_earnings_summary
+    assert eligible_earnings_summary(user)["daily_return_earned_cents"] == 12381
+    assert credited_earnings_summary(user)["settled_return_cents"] == 12381
     assert credit_due_returns(user_id=user.id, as_of=datetime(2027, 2, 10, tzinfo=UTC)).credited_cents == 0

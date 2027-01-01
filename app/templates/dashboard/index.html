@@ -23,120 +23,74 @@
 </div>
 {% endif %}
 
-<div class="kpi-grid">
-
-  <article class="kpi-card">
-    <div class="kpi-head">
-      <span>Deposit Amount</span>
-      <span class="kpi-icon">{{ icon("layers", 18) }}</span>
-    </div>
-    <strong class="kpi-value">{{ deposit_amount_cents|money }}</strong>
-    <div class="kpi-foot">
-      <span>{{ verified_deposit_count }} verified deposit{{ "s" if verified_deposit_count != 1 }}</span>
-      <span class="kpi-caption">Principal</span>
-    </div>
+<section class="dashboard-financial-grid" aria-label="Financial overview">
+  <article class="dashboard-financial-card">
+    <div class="dashboard-financial-card-head"><span>Investment Principal</span><span class="kpi-icon">{{ icon("layers", 18) }}</span></div>
+    <strong class="dashboard-financial-value">{{ investment_principal_cents|money }}</strong>
+    <p>{{ investment_count }} active investment account{{ "s" if investment_count != 1 }}</p>
   </article>
 
-  <article class="kpi-card kpi-card-accent">
-    <div class="kpi-head">
-      <span>Settled investment returns today</span>
-      <span class="kpi-icon">{{ icon("trend", 18) }}</span>
-    </div>
-    <strong class="kpi-value">{{ daily_return_credited_today_cents|money }}</strong>
-    <div class="kpi-foot dashboard-daily-foot">
-  <div class="dashboard-daily-row">
-    <span>Returns settled today</span>
-    <strong>{{ daily_return_credited_today_cents|money }}</strong>
-  </div>
-  <div class="dashboard-daily-row dashboard-daily-total">
-    <span>Total settled returns</span>
-    <strong>{{ daily_return_earned_cents|money }}</strong>
-  </div>
-  <span class="kpi-caption">
-    Daily earnings settle on the 10th and 25th UTC.
-  </span>
-</div>
+  <article class="dashboard-financial-card">
+    <div class="dashboard-financial-card-head"><span>Daily Investment Returns</span><span class="kpi-icon">{{ icon("trend", 18) }}</span></div>
+    <div class="dashboard-financial-row"><span>Combined daily earnings</span><strong>{{ latest_daily_accrual_cents|money }}</strong></div>
+    <p class="dashboard-financial-note">{% if latest_daily_accrual_date %}All accounts · {{ latest_daily_accrual_date|date("%b %d, %Y") }} UTC{% else %}No daily accruals recorded yet.{% endif %}</p>
+    <div class="dashboard-financial-row"><span>Accumulated unsettled returns</span><strong>{{ unsettled_daily_return_cents|money }}</strong></div>
+    <div class="dashboard-financial-row"><span>Settled investment returns</span><strong>{{ settled_return_cents|money }}</strong></div>
+    <p class="dashboard-financial-note">Unsettled returns are not available for withdrawal.</p>
   </article>
 
-  <article class="kpi-card">
-    <div class="kpi-head">
-      <span>Bonus + referral earnings</span>
-      <span class="kpi-icon">{{ icon("users", 18) }}</span>
-    </div>
-    <strong class="kpi-value">{{ (spot_bonus_cents + referral_commission_cents)|money }}</strong>
-    <div class="kpi-foot">
-      <span>Spot bonus and referral earnings</span>
-      <a class="kpi-link" href="{{ url_for('referrals.index') }}">View referrals {{ icon("arrow-up-right", 13) }}</a>
-    </div>
+  <article class="dashboard-financial-card">
+    <div class="dashboard-financial-card-head"><span>Spot Bonus</span><span class="kpi-icon">{{ icon("spark", 18) }}</span></div>
+    <strong class="dashboard-financial-value">{{ spot_bonus_cents|money }}</strong>
+    <p>Credited from your verified deposits</p>
   </article>
 
-  <article class="kpi-card kpi-card-lead">
-    <div class="kpi-head">
-      <span>Net cumulative earnings</span>
-      <span class="kpi-icon">{{ icon("chart", 18) }}</span>
+  <article class="dashboard-financial-card">
+    <div class="dashboard-financial-card-head"><span>Level Income</span><span class="kpi-icon">{{ icon("users", 18) }}</span></div>
+    <strong class="dashboard-financial-value">{{ referral_commission_cents|money }}</strong>
+    <div class="dashboard-financial-levels">
+      {% for row in referral_commission_rows %}<span>Level {{ row.level }} · {{ row.rate_percent }}</span><strong>{{ row.amount_cents|money }}</strong>{% endfor %}
     </div>
-    <strong class="kpi-value">{{ dashboard_total_cents|money }}</strong>
-    <div class="kpi-foot">
-      <span class="kpi-caption">
-        Total earnings <br/>after completed withdrawals and fees.<br/>
-        Original deposit principal is excluded.
-      </span>
-    </div>
+    <a class="kpi-link" href="{{ url_for('referrals.index') }}">View referrals {{ icon("arrow-up-right", 13) }}</a>
   </article>
 
-</div>
+  <article class="dashboard-financial-card dashboard-financial-card-accent">
+    <div class="dashboard-financial-card-head"><span>Total Net Earnings</span><span class="kpi-icon">{{ icon("chart", 18) }}</span></div>
+    <strong class="dashboard-financial-value">{{ total_net_earnings_cents|money }}</strong>
+    <p>Credited earnings plus unsettled accruals, less completed gross withdrawals.</p>
+  </article>
 
-<section class="panel" aria-labelledby="account-value-breakdown-title">
-  <div class="panel-head">
-    <div>
-      <span class="panel-eyebrow">Account calculation</span>
-      <h2 id="account-value-breakdown-title">Principal and earnings breakdown</h2>
-    </div>
-    <span class="chip">Illustrative USD</span>
-  </div>
-  <div class="dashboard-breakdown-rows">
-    <span>Total verified deposits (principal)</span><b>{{ deposit_amount_cents|money }}</b>
-    <span>5% spot bonus earned</span><b>{{ spot_bonus_cents|money }}</b>
-    <span>Investment returns settled</span><b>{{ daily_return_earned_cents|money }}</b>
-    <span>Five-level referral commissions earned</span><b>{{ referral_commission_cents|money }}</b>
-    <span>Completed withdrawals paid</span><b>−{{ withdrawal_credit_cents|money }}</b>
-    <span>Withdrawal service fees</span><b>−{{ completed_withdrawal_fee_cents|money }}</b>
-    <span class="dashboard-breakdown-total">Net earnings after completed withdrawals.</span><b class="dashboard-breakdown-total">{{ dashboard_total_cents|money }}</b>
-  </div>
-  <p class="panel-note">
-    Wallet cash: {{ totals.available_cents|money }}. Withdrawal reserved: {{ totals.pending_cents|money }}.
-    Spot bonus available: {{ eligible_earnings.spot_available_cents|money }}.
-    Spot bonus awaiting 24 hours: {{ eligible_earnings.spot_locked_cents|money }}.
-    Scheduled balance: {{ eligible_earnings.scheduled_available_cents|money }}.
-    Requestable now: {{ eligible_earnings.requestable_cents|money }}.
-    <a href="{{ url_for('wallet.index') }}#withdraw">Withdraw separately in Wallet</a>.
-  </p>
-  <p class="panel-note">
-        Each account's 12.381% monthly return is divided by the actual number
-        of calendar days in each month. Completed daily periods accumulate until settlement on the 10th or 25th UTC.
-  </p>
+  <article class="dashboard-financial-card">
+    <div class="dashboard-financial-card-head"><span>Available Wallet Balance</span><span class="kpi-icon">{{ icon("wallet", 18) }}</span></div>
+    <strong class="dashboard-financial-value">{{ totals.available_cents|money }}</strong>
+    <div class="dashboard-financial-row"><span>Pending reservations</span><strong>{{ totals.pending_cents|money }}</strong></div>
+    {% include "components/withdrawal_summary.html" %}
+  </article>
 </section>
+{% if credited_earnings.ambiguous_earning_cents %}
+<p class="panel-note" role="status">{{ credited_earnings.ambiguous_earning_cents|money }} in completed historical credits needs attribution review and is excluded from the categorized earnings cards. Existing records are unchanged.</p>
+{% endif %}
 
-<section class="panel" aria-labelledby="referral-level-breakdown-title">
+<section class="panel dashboard-accrual-history" aria-labelledby="recent-accruals-title">
   <div class="panel-head">
-    <div>
-      <span class="panel-eyebrow">Referral programme</span>
-      <h2 id="referral-level-breakdown-title">Five-level commission summary</h2>
-    </div>
-    <a class="kpi-link" href="{{ url_for('referrals.index') }}">View network {{ icon("arrow-up-right", 13) }}</a>
+    <div><span class="panel-eyebrow">Recorded activity</span><h2 id="recent-accruals-title">Recent daily accruals</h2></div>
+    <a class="kpi-link" href="{{ url_for('portfolio.index') }}#accounts">View portfolio {{ icon("arrow-up-right", 13) }}</a>
   </div>
-  <div class="dashboard-breakdown-rows">
-    {% for row in referral_commission_rows %}
-    <span>Level {{ row.level }} · {{ row.rate_percent }}</span><b>{{ row.amount_cents|money }}</b>
-    {% endfor %}
-    <span class="dashboard-breakdown-total">Total referral commissions</span><b class="dashboard-breakdown-total">{{ referral_commission_cents|money }}</b>
-  </div>
-  <p class="panel-note">
-    Investment principal is shown separately and is not included in net earnings.
-    Net earnings include only credited spot bonuses, daily returns and referral
-    commissions, less completed withdrawals and their service fees. Pending
-    withdrawals are not treated as completed withdrawals.
-  </p>
+  {% if recent_daily_accruals %}
+  <div class="table-wrap"><table class="data-table">
+    <thead><tr><th scope="col">Earning date</th><th scope="col">Investment</th><th scope="col" class="align-right">Daily return</th><th scope="col">Settlement</th></tr></thead>
+    <tbody>
+      {% for accrual, account_code in recent_daily_accruals %}
+      <tr>
+        <td>{{ accrual.period_ended_at|date("%b %d, %Y") }}</td>
+        <td><code>{{ account_code }}</code></td>
+        <td class="align-right">{{ accrual.amount_cents|money }}</td>
+        <td>{% if accrual.historical_transaction_id and accrual.historical_transaction_id not in credited_earnings.historical_return_ids %}<span class="status-badge status-pending"><span></span>Manual review</span>{% elif accrual.settlement_id or accrual.historical_transaction_id %}<span class="status-badge status-completed"><span></span>Settled</span>{% elif accrual.calculation_version == 'base-calendar-v1:zero-complete' %}<span class="status-badge status-completed"><span></span>Completed · $0.00</span>{% else %}<span class="status-badge status-pending"><span></span>Accumulating</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="muted-copy">No daily accrual records yet.</p>{% endif %}
 </section>
 
 <section class="dashboard-distribution" aria-label="Illustrative distribution schedule from your accounts">

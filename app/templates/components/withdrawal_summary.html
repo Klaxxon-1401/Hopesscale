@@ -1,0 +1,37 @@
+{% set e = eligible_earnings %}
+{% set spot = credited_earnings.spot %}
+<div class="dashboard-financial-row"><span>Verified vested spot credits</span><strong>{{ spot.vested_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Verified spot credits within 24 hours</span><strong>{{ spot.waiting_cents|money }}</strong></div>
+{% if spot.review_cents %}
+<div class="dashboard-financial-row"><span>Historical spot credits requiring review</span><strong>{{ spot.review_cents|money }}</strong></div>
+<p class="dashboard-financial-note">These credits lack a confirmed link to your settled deposit. They are excluded from verified earnings and have no confirmed release time.</p>
+{% endif %}
+<p class="dashboard-financial-note">Verified spot credits are shown before withdrawals. The withdrawal service calculates the remaining balance and requestable amount separately.</p>
+<div class="dashboard-financial-row"><span>{{ "Service spot balance" if e.spot_available_cents > spot.vested_cents else "Vested spot balance" }}</span><strong>{{ e.spot_available_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Spot requestable now</span><strong>{{ e.spot_requestable_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Settled returns credited</span><strong>{{ credited_earnings.settled_return_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Level 1–5 income credited</span><strong>{{ credited_earnings.level_income_cents|money }}</strong></div>
+{% include "components/referral_attribution.html" %}
+<div class="dashboard-financial-row"><span>Scheduled returns and commissions balance</span><strong>{{ e.scheduled_available_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Combined scheduled requestable now</span><strong>{{ e.scheduled_requestable_cents|money }}</strong></div>
+<p class="dashboard-financial-note">Returns and level income share one balance. Prior withdrawals, pending reservations and wallet cash limits are already reflected in the balances.</p>
+{% if not e.destination_ready %}
+<p class="dashboard-financial-note">An active approved withdrawal address is required. Verify your address in Wallet before requesting funds.</p>
+{% endif %}
+{% if e.withdrawal_review_required %}
+<p class="dashboard-financial-note">A historical withdrawal needs manual review. Both withdrawal types are blocked.</p>
+{% endif %}
+{% if spot.waiting_cents %}
+<p class="dashboard-financial-note">Spot bonuses require a verified deposit and a 24-hour wait after approval.</p>
+{% endif %}
+{% if not e.window_open %}
+<p class="dashboard-financial-note">Scheduled requests are closed. They open on the 10th and 25th UTC.</p>
+{% elif not e.withdrawal_review_required and e.scheduled_available_cents < e.minimum_cents %}
+<p class="dashboard-financial-note">The combined scheduled balance is below the {{ e.minimum_cents|money }} minimum.</p>
+{% endif %}
+{% if active_page != "wallet" %}
+<div class="dashboard-financial-row"><span>Withdrawal eligible now (gross)</span><strong>{{ e.requestable_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Estimated fee (2%)</span><strong>{{ e.fee_cents|money }}</strong></div>
+<div class="dashboard-financial-row"><span>Maximum net payout today</span><strong>{{ e.net_cents|money }}</strong></div>
+<p class="dashboard-financial-note">The estimate assumes one combined scheduled request and a separate spot request, each at its maximum.</p>
+{% endif %}

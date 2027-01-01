@@ -54,6 +54,47 @@ def test_concurrent_settlement_is_once(pg_app, pg_member, pg_position, pg_race):
                 Wallet.user_id == pg_member[0])) == 10_000 + batch.amount_cents
 
 
+def test_cli_and_authenticated_request_catch_up_are_concurrency_safe(
+    pg_app, pg_member, pg_position, pg_race, monkeypatch
+):
+    from app.models import User
+
+    monkeypatch.setattr("app.services.investments.utcnow", lambda: SETTLE)
+    monkeypatch.setattr("app.services.investment_returns.utcnow", lambda: SETTLE)
+
+    def run_cli():
+        result = pg_app.test_cli_runner().invoke(args=["credit-returns"])
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    def run_authenticated_request():
+        client = pg_app.test_client()
+        with pg_app.app_context():
+            user = db.session.get(User, pg_member[0])
+            tenant_id = user.tenant_id
+        with client.session_transaction() as browser_session:
+            browser_session["user_id"] = str(pg_member[0])
+            browser_session["tenant_id"] = str(tenant_id)
+            browser_session["authenticated_at"] = datetime.now(timezone.utc).timestamp()
+            browser_session["otp_verified"] = True
+        response = client.get("/dashboard")
+        assert response.status_code == 200
+        return response.status_code
+
+    results = pg_race(run_cli, run_authenticated_request)
+    assert all(status == "ok" for status, _ in results)
+
+    with pg_app.app_context(), Session(db.engine) as fresh:
+        batches = fresh.scalars(select(InvestmentReturnSettlement).where(
+            InvestmentReturnSettlement.investment_id == pg_position)).all()
+        assert len(batches) == 1
+        assert fresh.scalar(select(func.count()).select_from(InvestmentReturnAccrual).where(
+            InvestmentReturnAccrual.investment_id == pg_position,
+            InvestmentReturnAccrual.settlement_id == batches[0].id)) == 2
+        assert fresh.scalar(select(Wallet.available_balance_cents).where(
+            Wallet.user_id == pg_member[0])) == 10_000 + batches[0].amount_cents
+
+
 def test_settlement_failure_rolls_back_wallet_and_accruals(pg_app, pg_member, pg_position, monkeypatch):
     def fail_batch(**kwargs):
         raise RuntimeError("injected after wallet credit")

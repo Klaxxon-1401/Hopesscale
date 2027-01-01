@@ -10,7 +10,7 @@
     <div class="page-head-copy">
       <span class="eyebrow">{{ icon("chart", 16) }} Admin overview</span>
       <h1>Finance &amp; logistics</h1>
-      <p>Account totals, daily return credits and withdrawal obligations.</p>
+      <p>Verified deposits, recorded earnings, wallet balances and withdrawal obligations.</p>
     </div>
     <div class="page-actions">
       <a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">{{ icon("shield", 16) }} Wallet review</a>
@@ -19,39 +19,74 @@
 
   <section class="stats-grid finance-stats-grid" aria-label="Site-wide finance totals">
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Total account deposits</span>
-      <strong class="stat-value">{{ deployed_cents|money }}</strong>
+      <span class="stat-label">Total verified deposits</span>
+      <strong class="stat-value">{{ total_verified_deposits_cents|money }}</strong>
+      <small>{{ completed_deposit_count }} verified deposits</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Active investment principal</span>
+      <strong class="stat-value">{{ active_principal_cents|money }}</strong>
       <small>{{ funded_account_count }} accounts · {{ active_account_count }} active</small>
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Daily return progress</span>
-      <strong class="stat-value">{{ daily_progress_rate_cents|money }} / day</strong>
-      <small>Across {{ active_account_count }} active accounts · estimated daily share, posted after each completed 24-hour period</small>
+      <span class="stat-label">Recorded daily investment returns</span>
+      <strong class="stat-value">{{ recorded_daily_return_cents|money }}</strong>
+      <small>Sum of actual recorded investment accrual periods</small>
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Next daily return credit total</span>
-      <strong class="stat-value">{{ (payout_runs[0].amount_cents if payout_runs else 0)|money }}</strong>
-      <small>Across active accounts due on {{ payout_runs[0].date|date("%b %d, %Y") if payout_runs else "no upcoming date" }}</small>
+      <span class="stat-label">Accumulated unsettled investment returns</span>
+      <strong class="stat-value">{{ unsettled_daily_return_cents|money }}</strong>
+      <small>Across active and matured investment accounts</small>
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Pending withdrawals to send</span>
-      <strong class="stat-value">{{ withdrawal_net_cents|money }}</strong>
-      <small>{{ pending_withdrawal_count }} requests · {{ wallet_reserved_cents|money }} reserved incl. fees</small>
+      <span class="stat-label">Settled investment returns</span>
+      <strong class="stat-value">{{ settled_return_credited_cents|money }}</strong>
+      <small>Completed daily-return ledger credits</small>
+      {% if historical_review_count %}
+      <small>{{ historical_review_count }} historical transactions need manual review.
+        Excluded return credits {{ historical_review_cents|money }}.</small>
+      {% endif %}
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Admin service-fee wallet</span>
-      <strong class="stat-value">{{ admin_fee_balance_cents|money }}</strong>
-      <small>Fees credited on approved withdrawals</small>
+      <span class="stat-label">Spot Bonus credited</span>
+      <strong class="stat-value">{{ spot.verified_cents|money }}</strong>
+      <small>Verified vested credits {{ spot.vested_cents|money }} · Within 24 hours {{ spot.waiting_cents|money }}</small>
+      <small>Historical spot credits requiring review {{ spot.review_cents|money }} (excluded)</small>
     </article>
     <article class="stat-card finance-stat-card">
-      <span class="stat-label">Wallet funds available</span>
+      <span class="stat-label">Level Income credited</span>
+      <strong class="stat-value">{{ level_income_credited_cents|money }}</strong>
+      <small>Classified credits, including historically attributed income</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Unclassified referral credits</span>
+      <strong class="stat-value">{{ unclassified_referral_cents|money }}</strong>
+      <small>Excluded from level income pending manual review</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Completed gross withdrawals</span>
+      <strong class="stat-value">{{ completed_gross_withdrawals_cents|money }}</strong>
+      <small>Gross ledger debits; fee is not deducted again</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Pending withdrawal reservations</span>
+      <strong class="stat-value">{{ wallet_reserved_cents|money }}</strong>
+      <small>{{ pending_withdrawal_count }} pending requests</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Member wallet balances</span>
       <strong class="stat-value">{{ wallet_available_cents|money }}</strong>
-      <small>Across all user wallets</small>
+      <small>Available cash across member wallets</small>
+    </article>
+    <article class="stat-card finance-stat-card">
+      <span class="stat-label">Admin withdrawal service fees</span>
+      <strong class="stat-value">{{ admin_fee_credits_cents|money }}</strong>
+      <small>{{ admin_fee_balance_cents|money }} current admin fee-wallet balance</small>
     </article>
     <article class="stat-card finance-stat-card">
       <span class="stat-label">Deposits awaiting review</span>
       <strong class="stat-value">{{ pending_deposit_cents|money }}</strong>
-      <small>{{ completed_deposit_count }} deposits verified · {{ member_count }} users</small>
+      <small>{{ member_count }} members</small>
     </article>
   </section>
 
@@ -59,29 +94,28 @@
     <div class="section-head">
       <div>
         <span class="panel-eyebrow">Upcoming 30 days</span>
-        <h2 id="finance-payout-title">Daily return credit forecast</h2>
+        <h2 id="finance-payout-title">Estimated daily accruals</h2>
       </div>
       <span class="section-count">{{ upcoming_account_payout_cents|money }} total</span>
     </div>
     <p class="finance-note">
-      These are daily return credits calculated from each active account's
-      actual principal. Each monthly return is divided by the actual number of
-      calendar days, and a daily credit becomes eligible after a completed
-      24-hour period from deposit approval. The 10th and 25th are scheduled return and referral withdrawal
-      request dates only (UTC); withdrawal requests are listed separately above.
+      Each estimate covers a 24-hour earning period measured from deposit approval.
+      Returns settle to wallets on the 10th and 25th UTC. Members can request
+      scheduled withdrawals of settled returns and referral income on those same dates.
+      Spot bonuses can be requested separately any day after the 24-hour wait.
     </p>
     <div class="table-wrapper">
       <table class="admin-table finance-payout-table">
-        <thead><tr><th>Daily credit date</th><th>Estimated amount</th><th>Context</th></tr></thead>
+        <thead><tr><th>Accrual date (UTC)</th><th>Estimated amount</th><th>Context</th></tr></thead>
         <tbody>
           {% for run in payout_runs %}
           <tr>
             <td>{{ run.date|date("%b %d, %Y") }}</td>
             <td><strong class="amount positive">{{ run.amount_cents|money }}</strong></td>
-            <td>{% if run.amount_cents %}Daily returns across active accounts{% else %}<span class="admin-table-detail">No daily credits due</span>{% endif %}</td>
+            <td>{% if run.amount_cents %}Estimated accrual across active accounts{% else %}<span class="admin-table-detail">No accrual expected</span>{% endif %}</td>
           </tr>
           {% else %}
-          <tr><td colspan="3"><span class="admin-table-detail">No upcoming daily return credits.</span></td></tr>
+          <tr><td colspan="3"><span class="admin-table-detail">No upcoming daily accruals.</span></td></tr>
           {% endfor %}
         </tbody>
       </table>

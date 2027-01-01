@@ -1,0 +1,9 @@
+{% if credited_earnings.recovered_referral_cents or credited_earnings.unclassified_referral_cents %}
+  {% if credited_earnings.recovered_referral_cents %}
+  <p class="dashboard-financial-note">Historically attributed income of <strong>{{ credited_earnings.recovered_referral_cents|money }}</strong> is included in level totals. These credits lack a ledger level and do not add to withdrawal eligibility.</p>
+  {% endif %}
+  {% if credited_earnings.unclassified_referral_cents %}
+  <p class="dashboard-financial-note">Unclassified referral credits of <strong>{{ credited_earnings.unclassified_referral_cents|money }}</strong> require manual review. Level totals exclude them. Withdrawal rules may still count a recorded ledger level.</p>
+  {% endif %}
+  <p class="dashboard-financial-note">Withdrawal rules recognize <strong>{{ eligible_earnings.referral_commission_cents|money }}</strong> in referral credits before prior withdrawals, reservations and cash limits.</p>
+{% endif %}

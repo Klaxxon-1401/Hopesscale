@@ -47,12 +47,14 @@ def pg_app(request):
     phase2g = request.config.getoption("--postgres-phase2g-database")
     phaseb = request.config.getoption("--postgres-phaseb-database")
     settlement = request.config.getoption("--postgres-settlement-database")
+    step75 = request.config.getoption("--postgres-step75-database")
     referral_schema = request.config.getoption("--postgres-referral-schema")
-    if sum((phase2g, phaseb, settlement)) > 1:
+    if sum((phase2g, phaseb, settlement, step75)) > 1:
         pytest.fail("Select only one PostgreSQL test database.", pytrace=False)
     if referral_schema and not phase2g:
         pytest.fail("Referral schema opt-in requires the Phase 2G target.", pytrace=False)
-    database = ("hopesscale_phaseb_validation_test" if phaseb else
+    database = ("hopesscale_step75_validation_test" if step75 else
+                "hopesscale_phaseb_validation_test" if phaseb else
                 "hopesscale_phase2g_test" if phase2g else
                 "hopesscale_settlement_test" if settlement else "hopesscale_concurrency_test")
     password = _local_password()
@@ -95,7 +97,7 @@ def pg_app(request):
                     "AND c.relkind IN ('r','p','f','v','m','S')"
                 )).all()
                 if objects:
-                    if not (phase2g or phaseb or request.config.getoption("--reuse-postgres-concurrency")):
+                    if not (phase2g or phaseb or step75 or request.config.getoption("--reuse-postgres-concurrency")):
                         pytest.fail(
                             "Test database is not empty. Explicit schema reuse is required.",
                             pytrace=False,

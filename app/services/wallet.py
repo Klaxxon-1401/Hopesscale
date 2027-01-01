@@ -741,13 +741,66 @@ def _utc_timestamp(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
-def reconciled_return_ids(tenant_id: uuid.UUID) -> set[uuid.UUID]:
-    """Return historical credits explicitly linked to verified earning periods."""
-    from ..models import InvestmentReturnAccrual
-    return set(db.session.scalars(select(InvestmentReturnAccrual.historical_transaction_id).where(
-        InvestmentReturnAccrual.tenant_id == tenant_id,
-        InvestmentReturnAccrual.historical_transaction_id.is_not(None),
-    )))
+def historical_return_links(*, user: User | None) -> tuple[set, set]:
+    """Partition linked transaction IDs into verified and review sets.
+
+    Scope by ledger owner first. Do not filter out conflicting accruals before
+    checking the entire group. Only global finance passes user=None.
+    """
+    from itertools import groupby
+    from .investment_returns import _validate_credit_evidence
+    from ..models import InvestmentReturnAccrual as Accrual, InvestmentReturnSettlement
+
+    query = (
+        select(Accrual, Transaction, Investment,
+               User.tenant_id, InvestmentReturnSettlement.id)
+        .select_from(Accrual)
+        .join(Transaction, Transaction.id == Accrual.historical_transaction_id)
+        .outerjoin(Investment, Investment.id == Accrual.investment_id)
+        .outerjoin(User, User.id == Transaction.user_id)
+        .outerjoin(InvestmentReturnSettlement, InvestmentReturnSettlement.transaction_id == Transaction.id)
+        .order_by(Transaction.id, Accrual.period_index)
+    )
+    if user is not None:
+        query = query.where(Transaction.user_id == user.id, Transaction.tenant_id == user.tenant_id)
+    valid, review = set(), set()
+    for tx_id, group in groupby(db.session.execute(query), key=lambda row: row[1].id):
+        rows = list(group)
+        tx = rows[0][1]
+        details = tx.details if tx.details is not None else {}
+        periods = [row[0] for row in rows]
+        matches = (
+            tx.kind == "return" and tx.direction == "credit" and tx.status == "completed"
+            and tx.settled_at is not None and tx.amount_cents > 0
+            and isinstance(details, dict)
+            and details.get("credit_type") in (None, "daily_deposit_growth")
+            and not details.get("settlement_id")
+            and (len(rows) == 1 or details.get("credit_type") is None)
+            and all(
+                investment is not None and period.investment_id == tx.investment_id
+                and investment.user_id == tx.user_id
+                and period.tenant_id == investment.tenant_id == tx.tenant_id == actual_tenant
+                and settlement is None and period.settlement_id is None
+                and _utc_timestamp(period.period_ended_at) <= _utc_timestamp(tx.settled_at)
+                for period, _, investment, actual_tenant, settlement in rows
+            )
+            and all(a.period_index + 1 == b.period_index
+                    and a.period_ended_at == b.period_started_at
+                    for a, b in zip(periods, periods[1:]))
+            and sum(period.amount_cents for period in periods) == tx.amount_cents
+        )
+        # Multiple periods require the original monthly evidence. Also
+        # recheck period metadata when present on a single linked credit.
+        if matches and (len(rows) > 1 or any(key in details for key in (
+            "month_number", "scheduled_on", "period_started_at", "eligible_at", "earning_date",
+        ))):
+            by_index = {period.period_index: period for period in periods}
+            try:
+                _validate_credit_evidence(tx, list(by_index), by_index, rows[0][2])
+            except (ServiceError, TypeError, ValueError, OverflowError):
+                matches = False
+        (valid if matches else review).add(tx_id)
+    return valid, review
 
 
 def eligible_earnings_summary(user: User) -> dict[str, int]:
@@ -759,7 +812,7 @@ def eligible_earnings_summary(user: User) -> dict[str, int]:
     ).all()
     deposit_times = {}
     for tx in transactions:
-        details = tx.details or {}
+        details = tx.details if isinstance(tx.details, dict) else {}
         verified = details.get("verification_status") == "operator_reviewed"
         # Synthetic demo approvals are accepted only when demo mode is enabled.
         if demo_mode_enabled():
@@ -769,13 +822,15 @@ def eligible_earnings_summary(user: User) -> dict[str, int]:
                 and verified and tx.settled_at is not None):
             deposit_times[str(tx.id)] = tx.settled_at
     now = _utc_timestamp(utcnow())
-    historical_returns = reconciled_return_ids(user.tenant_id)
+    historical_returns, disputed = historical_return_links(user=user)
     spot_total = vested_spot = daily_returns = referral = 0
     spot_used = scheduled_used = completed_withdrawals = pending_withdrawals = 0
     review_required = False
     for tx in transactions:
+        if tx.id in disputed and tx.kind in ("return", "referral"):
+            continue  # Never fall back to a label on a conflicting historical link.
         details = tx.details or {}
-        if tx.kind == "return" and tx.status == "completed":
+        if tx.kind == "return" and tx.direction == "credit" and tx.status == "completed":
             if details.get("credit_type") == "deposit_bonus":
                 spot_total += tx.amount_cents
                 credited_at = deposit_times.get(str(details.get("deposit_id")))
@@ -783,7 +838,7 @@ def eligible_earnings_summary(user: User) -> dict[str, int]:
                     vested_spot += tx.amount_cents
             elif details.get("credit_type") == "daily_deposit_growth" or tx.id in historical_returns:
                 daily_returns += tx.amount_cents
-        elif tx.kind == "referral" and tx.status == "completed":
+        elif tx.kind == "referral" and tx.direction == "credit" and tx.status == "completed":
             try:
                 level = int(details.get("level", 0) or 0)
             except (TypeError, ValueError):
@@ -836,21 +891,32 @@ def eligible_earnings_summary(user: User) -> dict[str, int]:
     }
 
 
+def completed_reporting_transactions(user: User) -> list[Transaction]:
+    """Load only the member ledger categories used for financial reporting."""
+    return list(db.session.scalars(
+        select(Transaction).where(
+            Transaction.tenant_id == user.tenant_id,
+            Transaction.user_id == user.id,
+            Transaction.status == "completed",
+            Transaction.kind.in_(("deposit", "withdrawal", "return", "referral")),
+        )
+    ))
+
+
 def wallet_totals(user: User) -> dict[str, int]:
-    """Return wallet headline figures from one consistent query set."""
+    totals, _ = wallet_totals_and_transactions(user)
+    return totals
+
+
+def wallet_totals_and_transactions(user: User) -> tuple[dict[str, int], list[Transaction]]:
+    """Share completed rows with earnings reporting within one read."""
     wallet = db.session.scalar(
         select(Wallet).where(Wallet.user_id == user.id, Wallet.tenant_id == user.tenant_id)
     )
     if wallet is None:  # pragma: no cover - invariant guard
         raise ServiceError("Wallet not found.", code="wallet_missing")
 
-    transactions = db.session.scalars(
-        select(Transaction).where(
-            Transaction.tenant_id == user.tenant_id,
-            Transaction.user_id == user.id,
-            Transaction.status == "completed",
-        )
-    ).all()
+    transactions = completed_reporting_transactions(user)
     lifetime_deposits = sum(
         t.amount_cents for t in transactions if t.kind == "deposit" and t.direction == "credit"
     )
@@ -864,4 +930,4 @@ def wallet_totals(user: User) -> dict[str, int]:
         "pending_cents": wallet.pending_withdrawal_cents,
         "lifetime_deposits_cents": lifetime_deposits,
         "lifetime_withdrawals_cents": lifetime_withdrawals,
-    }
+    }, transactions

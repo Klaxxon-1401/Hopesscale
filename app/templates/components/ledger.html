@@ -22,16 +22,16 @@
   <span class="ledger-amount ledger-{{ transaction.direction }}">{{ "+" if transaction.direction == "credit" else "−" }}{{ transaction.amount_cents|money }}</span>
 {%- endmacro %}
 
-{% macro transaction_row(transaction, show_balance=false) -%}
+{% macro transaction_row(transaction, show_balance=false, category_label=None) -%}
 <div class="ledger-row">
   <span class="ledger-icon ledger-icon-{{ transaction.kind }}">{{ kind_icon(transaction.kind) }}</span>
   <div class="ledger-main">
     <div class="ledger-title">
-      <strong>{% if transaction.kind == "withdrawal" %}{{ transaction.withdrawal_label }}{% elif transaction.kind == "investment" %}Position allocation{% elif transaction.details.get("credit_type") == "deposit_bonus" %}Deposit bonus{% elif transaction.details.get("credit_type") == "daily_deposit_growth" %}Daily deposit growth{% elif transaction.kind == "return" %}Position distribution credit{% else %}{{ transaction.description }}{% endif %}</strong>
+      <strong>{% if transaction.kind == "withdrawal" %}{{ transaction.withdrawal_label }}{% elif transaction.kind == "investment" %}Position allocation{% elif category_label %}{{ category_label }}{% elif transaction.details.get("credit_type") == "deposit_bonus" %}Deposit bonus{% elif transaction.details.get("credit_type") == "daily_deposit_growth" %}Daily deposit growth{% elif transaction.kind == "return" %}Position distribution credit{% else %}{{ transaction.description }}{% endif %}</strong>
       {{ status_badge(transaction.status) }}
     </div>
     <div class="ledger-meta">
-      <span>{% if transaction.details.get("credit_type") == "deposit_bonus" %}Deposit bonus{% elif transaction.details.get("credit_type") == "daily_deposit_growth" %}Daily deposit growth{% else %}{{ kind_label(transaction.kind) }}{% endif %}</span>
+      <span>{% if category_label %}{{ category_label }}{% elif transaction.details.get("credit_type") == "deposit_bonus" %}Deposit bonus{% elif transaction.details.get("credit_type") == "daily_deposit_growth" %}Daily deposit growth{% else %}{{ kind_label(transaction.kind) }}{% endif %}</span>
       <i>·</i>
       <span>{{ transaction.created_at|date("%b %d, %Y") }}</span>
       <i>·</i>

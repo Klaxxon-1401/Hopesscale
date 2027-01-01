@@ -20,9 +20,10 @@
 
 <div class="mini-stat-grid wallet-stats">
   <div class="mini-stat mini-stat-lead">
-    <span>Account Deposit</span>
-    <strong>{{ totals.lifetime_deposits_cents|money }}</strong>
-    <small>Total verified deposit principal</small>
+    <span>Verified deposit principal</span>
+    <strong>{{ credited_earnings.verified_deposit_cents|money }}</strong>
+    <small>Lifetime completed deposits {{ totals.lifetime_deposits_cents|money }}</small>
+    <small>Active investment principal {{ active_principal_cents|money }}</small>
   </div>
 
   <div class="mini-stat">
@@ -43,6 +44,29 @@
     <small>Total completed withdrawals</small>
   </div>
 </div>
+
+<section class="panel wallet-financial-summary" aria-labelledby="wallet-financial-summary-title">
+  <div class="panel-head">
+    <div><span class="panel-eyebrow">Ledger reconciliation</span><h2 id="wallet-financial-summary-title">Earnings and wallet cash</h2></div>
+  </div>
+  <div class="wallet-financial-grid">
+    <div><span>Spot Bonus earned</span><strong>{{ spot_bonus_earned_cents|money }}</strong></div>
+    <div><span>Level Income earned</span><strong>{{ level_income_earned_cents|money }}</strong></div>
+    <div><span>Settled investment returns</span><strong>{{ settled_return_credited_cents|money }}</strong></div>
+    <div><span>Accumulated unsettled daily returns</span><strong>{{ unsettled_return_cents|money }}</strong><small>Not available for withdrawal</small></div>
+    <div><span>Total credited earnings</span><strong>{{ total_credited_earnings_cents|money }}</strong><small>Spot, level and settled return credits</small></div>
+    <div><span>Completed gross withdrawals</span><strong>{{ completed_gross_withdrawals_cents|money }}</strong><small>Gross amount includes the fee; no second fee deduction</small></div>
+    <div><span>Pending withdrawal reservations</span><strong>{{ totals.pending_cents|money }}</strong><small>Already held from available wallet cash</small></div>
+    <div class="wallet-financial-cash"><span>Actual available wallet balance</span><strong>{{ totals.available_cents|money }}</strong></div>
+  </div>
+  {% if ambiguous_earning_cents or eligible_earnings.withdrawal_review_required %}
+  <p class="inline-notice wallet-review-notice"><strong>Historical records need review.</strong>
+    {% if ambiguous_earning_cents %}{{ ambiguous_earning_cents|money }} in completed credits has ambiguous earning attribution and is excluded from the categorized totals.{% endif %}
+    {% if eligible_earnings.withdrawal_review_required %} An unclassified historical withdrawal blocks new withdrawal eligibility until reviewed.{% endif %}
+    No historical records were changed.
+  </p>
+  {% endif %}
+</section>
 
 
 <div class="wallet-layout">
@@ -166,13 +190,13 @@
         <div><span class="panel-eyebrow">Stage 1</span><h2>Spot bonus withdrawal</h2></div>
       </div>
       <p class="panel-note">The 5% deposit bonus becomes available 24 hours after each deposit is approved. Withdraw it separately on any day. The 2% service fee is deducted from the amount requested.</p>
-      <p class="panel-note"><strong>Available spot bonus {{ eligible_earnings.spot_available_cents|money }}</strong> · {{ eligible_earnings.spot_locked_cents|money }} awaiting the 24-hour period</p>
+      <p class="panel-note"><strong>Spot requestable now {{ eligible_earnings.spot_requestable_cents|money }}</strong> · {{ credited_earnings.spot.waiting_cents|money }} within the verified 24-hour wait</p>
       <form class="auth-form withdrawal-form" method="post" action="{{ url_for('wallet.withdraw_spot') }}" novalidate>
         {{ spot_form.hidden_tag() }}
         {{ field(spot_form.amount, label="Spot bonus withdrawal (USD)", hint="The 2% fee is deducted from this amount.") }}
         {% if withdrawal_address %}<p class="panel-note">Destination: {{ networks.get(withdrawal_address.network, withdrawal_address.network|title) }} · <code>{{ withdrawal_address.address }}</code></p>{% else %}<p class="panel-note">Register a verified withdrawal address above before requesting a payout.</p>{% endif %}
         {{ field(spot_form.acknowledge) }}
-        <button class="button button-primary button-full" type="submit" {% if not withdrawal_address or not eligible_earnings.spot_available_cents %}disabled{% endif %}>Request spot bonus withdrawal</button>
+        <button class="button button-primary button-full" type="submit" {% if not eligible_earnings.spot_requestable_cents %}disabled{% endif %}>Request spot bonus withdrawal</button>
       </form>
     </section>
 
@@ -180,16 +204,32 @@
       <div class="panel-head">
         <div><span class="panel-eyebrow">Stage 2</span><h2>Returns and referral withdrawal</h2></div>
       </div>
-      <p class="panel-note"><strong>{{ "Requests open today" if withdrawal_open else "Requests closed today" }}</strong> · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).</p>
+      <p class="panel-note"><strong>{{ "Requests open today (UTC)" if withdrawal_open else "Requests closed today (UTC)" }}</strong> · Next request date {{ next_withdrawal_window|date("%b %d, %Y") }} (UTC).</p>
       <p class="panel-note">Settled investment returns and five-level referral commissions may be withdrawn on the 10th and 25th (UTC). Minimum request $15. The 2% fee is deducted from the requested amount. Deposit principal is excluded.</p>
-      <p class="panel-note"><strong>Scheduled returns and commissions balance {{ eligible_earnings.scheduled_available_cents|money }}</strong> · Requestable now {{ eligible_earnings.scheduled_requestable_cents|money }}</p>
+      <div class="dashboard-financial-card">{% include "components/withdrawal_summary.html" %}</div>
       <form class="auth-form withdrawal-form" method="post" action="{{ url_for('wallet.withdraw') }}" novalidate>
         {{ withdrawal_form.hidden_tag() }}
         {{ field(withdrawal_form.amount, label="Combined withdrawal (USD)", hint="Minimum $15.00. The 2% fee is deducted from this amount.") }}
         {% if withdrawal_address %}<p class="panel-note">Destination: {{ networks.get(withdrawal_address.network, withdrawal_address.network|title) }} · <code>{{ withdrawal_address.address }}</code></p>{% else %}<p class="panel-note">Register a verified withdrawal address above before requesting a payout.</p>{% endif %}
         {{ field(withdrawal_form.acknowledge) }}
-        <button class="button button-primary button-full" type="submit" {% if not withdrawal_address or not withdrawal_open or not has_withdrawable_earnings %}disabled{% endif %}>Request returns and commissions</button>
+        <button class="button button-primary button-full" type="submit" {% if not eligible_earnings.scheduled_requestable_cents %}disabled{% endif %}>Request returns and commissions</button>
       </form>
+    </section>
+
+    <section class="panel wallet-eligibility-panel" aria-labelledby="withdrawal-eligibility-title">
+      <div class="panel-head"><div><span class="panel-eyebrow">Service-calculated limits</span><h2 id="withdrawal-eligibility-title">Withdrawal eligibility</h2></div></div>
+      <div class="wallet-eligibility-grid">
+        <div><span>Eligible Spot Bonus</span><strong>{{ eligible_earnings.spot_available_cents|money }}</strong><small>Withdrawal service balance before address checks</small></div>
+        <div><span>Eligible scheduled earnings</span><strong>{{ eligible_earnings.scheduled_available_cents|money }}</strong><small>Settled returns and eligible level income only</small></div>
+        <div><span>Maximum eligible gross</span><strong>{{ maximum_gross_withdrawal_cents|money }}</strong><small>Across withdrawal types; not necessarily requestable today</small></div>
+        <div><span>Withdrawal eligible now (gross)</span><strong>{{ maximum_requestable_gross_cents|money }}</strong><small>Uses current window, minimum and service eligibility</small></div>
+        <div><span>Applicable service fee (2%)</span><strong>{{ maximum_requestable_fee_cents|money }}</strong><small>Estimated per withdrawal type at each maximum request amount</small></div>
+        <div><span>Maximum net payout today</span><strong>{{ maximum_requestable_net_cents|money }}</strong><small>One fee per request, with spot separate from combined scheduled earnings</small></div>
+      </div>
+      <p class="panel-note"><strong>Scheduled window:</strong> {{ "Open today (UTC)" if withdrawal_window_open else "Closed today (UTC)" }}.
+        <strong>Next scheduled request date:</strong> {{ next_withdrawal_window|date("%b %d, %Y") }} UTC.
+        The pending reservation is displayed separately; eligibility is taken directly from the existing service and is not reduced again here.
+      </p>
     </section>
 
     {% if pending_deposits or pending_withdrawals %}
@@ -257,7 +297,7 @@
       {% if recent_transactions %}
       <div class="ledger-list ledger-list-compact">
         {% for transaction in recent_transactions %}
-          {{ transaction_row(transaction, show_balance=true) }}
+          {{ transaction_row(transaction, show_balance=true, category_label=transaction_labels.get(transaction.id)) }}
         {% endfor %}
       </div>
       {% else %}

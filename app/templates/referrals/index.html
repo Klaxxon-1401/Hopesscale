@@ -75,8 +75,8 @@
 </section>
 
 <div class="referral-summary-strip" aria-label="Referral summary">
-  <div><span>Total referral credits</span><strong>{{ overview.total_earned_cents|money }}</strong></div>
-  <div><span>Historical earnings not assigned to a set</span><strong>{{ overview.historical_unassigned_cents|money }}</strong></div>
+  <div><span>Total Level Income</span><strong>{{ credited_earnings.level_income_cents|money }}</strong></div>
+  <div><span>Historical earnings not assigned to a set</span><strong>{{ credited_earnings.unassigned_referral_cents|money }}</strong></div>
   <div><span>People invited</span><strong>{{ overview.downline_count }}</strong></div>
   <div><span>Network depth</span><strong>{{ overview.max_depth }} / 5 levels</strong></div>
 </div>
@@ -84,11 +84,13 @@
 <div class="referral-layout">
   <div class="referral-main">
     <section class="panel">
-      <p>Per-set earnings show awards recorded with a referral set. Historical credits remain included in your total and are not assigned to a set.</p>
+      <p>Per-set earnings show awards recorded with a referral set. Level income includes classified credits with or without an award.</p>
+      {% include "components/referral_attribution.html" %}
+      <p>Combined scheduled requestable now <strong>{{ eligible_earnings.scheduled_requestable_cents|money }}</strong> across settled returns and referral income. <a href="{{ url_for('wallet.index') }}#withdraw">Check withdrawal limits</a></p>
       <div class="panel-head">
         <div>
-          <span class="panel-eyebrow">Credit rates</span>
-          <h2>Five levels</h2>
+          <span class="panel-eyebrow">Current policy rates</span>
+          <h2>Five-level commission policy</h2>
         </div>
         <span class="chip">Based on verified deposit</span>
       </div>
@@ -96,11 +98,11 @@
       <div class="commission-table" role="table" aria-label="Commission rates and earnings by level">
         <div class="commission-row commission-head" role="row">
           <span role="columnheader">Level</span>
-          <span role="columnheader">Rate</span>
+          <span role="columnheader">Current policy rate</span>
           <span role="columnheader">People</span>
-          <span role="columnheader">Referral credits</span>
+          <span role="columnheader">Actual credited income</span>
         </div>
-        {% for level in overview.by_level %}
+        {% for level in level_rows %}
         <div class="commission-row" role="row">
           <span class="commission-level" role="cell"><i>Level {{ level.level }}</i></span>
           <span class="commission-rate" role="cell">{{ level.rate_percent }}</span>
@@ -119,10 +121,36 @@
           </p>
         </div>
         <div class="worked-values">
-          {% for level in overview.by_level %}<span>{{ (level.rate_bps * 10)|money }}</span>{% endfor %}
-          <strong>{{ (overview.by_level|sum(attribute="rate_bps") * 10)|money }} total</strong>
+          {% for level in level_rows %}<span>{{ (level.rate_bps * 10)|money }}</span>{% endfor %}
+          <strong>{{ (level_rows|sum(attribute="rate_bps") * 10)|money }} total</strong>
         </div>
       </div>
+      <p class="panel-note">The rates above are the currently configured policy for your assigned tier. Commission history below shows each credit’s recorded historical rate and source basis.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="commission-history-title">
+      <div class="panel-head"><div><span class="panel-eyebrow">Ledger credits</span><h2 id="commission-history-title">Commission history</h2></div><span class="panel-count">{{ commission_pagination.total }}</span></div>
+      {% if commission_history %}
+      <div class="table-wrap"><table class="data-table referral-commission-history">
+        <thead><tr><th scope="col">Date</th><th scope="col">Level</th><th scope="col" class="align-right">Source deposit amount</th><th scope="col">Recorded rate</th><th scope="col" class="align-right">Credited amount</th></tr></thead>
+        <tbody>{% for row in commission_history %}
+          <tr>
+            <td>{{ row.transaction.created_at|date("%b %d, %Y") }}</td>
+            <td>{% if row.level %}Level {{ row.level }}{% if row.recovered %} · Historical{% endif %}{% else %}<span class="status-badge status-pending"><span></span>Manual review</span>{% endif %}</td>
+            <td class="align-right">{% if row.source_amount_cents is not none %}{{ row.source_amount_cents|money }}{% if row.source_label != "Deposit amount" %}<small>{{ row.source_label }}</small>{% endif %}{% else %}<span class="status-badge status-pending"><span></span>Unassigned</span>{% endif %}</td>
+            <td>{% if row.rate_bps is not none %}{{ "%.2f%%"|format(row.rate_bps / 100) }}{% elif row.ambiguous %}Manual review{% else %}Not recorded{% endif %}</td>
+            <td class="align-right">{{ row.amount_cents|money }}</td>
+          </tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% if commission_pagination.pages > 1 %}
+      <nav class="pagination" aria-label="Referral commission history pages">
+        {% if commission_pagination.has_prev %}<a class="pagination-link" href="{{ url_for('referrals.index', history_page=commission_pagination.prev_num, set_id=selected_referral_set.id if selected_referral_set else none) }}">{{ icon("arrow-left", 14) }} Newer</a>{% else %}<span class="pagination-link is-disabled">{{ icon("arrow-left", 14) }} Newer</span>{% endif %}
+        <span class="pagination-status">Page {{ commission_pagination.page }} of {{ commission_pagination.pages }}</span>
+        {% if commission_pagination.has_next %}<a class="pagination-link" href="{{ url_for('referrals.index', history_page=commission_pagination.next_num, set_id=selected_referral_set.id if selected_referral_set else none) }}">Older {{ icon("arrow-right", 14) }}</a>{% else %}<span class="pagination-link is-disabled">Older {{ icon("arrow-right", 14) }}</span>{% endif %}
+      </nav>
+      {% endif %}
+      {% else %}<p class="muted-copy">No ledger commission credits yet.</p>{% endif %}
     </section>
 
     <section class="panel">
@@ -186,10 +214,10 @@
           <h2>Invite credits</h2>
         </div>
       </div>
-      {% if overview.recent_commissions %}
+      {% if recent_credits %}
       <div class="ledger-list ledger-list-compact">
-        {% for transaction in overview.recent_commissions %}
-          {{ transaction_row(transaction) }}
+        {% for row in recent_credits %}
+          {{ transaction_row(row.transaction, category_label="Unclassified referral · Manual review" if row.ambiguous else none) }}
         {% endfor %}
       </div>
       {% else %}

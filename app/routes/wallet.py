@@ -4,31 +4,28 @@ from __future__ import annotations
 
 import uuid
 
-from flask import Blueprint, current_app, flash, g, redirect, render_template, session, url_for
-from sqlalchemy import select
+from flask import Blueprint, flash, g, redirect, render_template, session, url_for
+from sqlalchemy import func, select
 
-from ..constants import WITHDRAWAL_REQUEST_DAYS
+from ..constants import WITHDRAWAL_FEE_BPS, WITHDRAWAL_REQUEST_DAYS
 from ..extensions import db, limiter
 from ..utils import add_months, utc_today
 from ..forms import (
     DepositForm, WithdrawalForm, SpotWithdrawalForm,
     WithdrawalAddressForm, WithdrawalAddressOTPForm,
 )
-from ..models import Transaction, User, WithdrawalAddressChangeRequest
+from ..models import Investment, InvestmentReturnAccrual, Transaction, User, WithdrawalAddressChangeRequest
 from ..security import login_required
 from ..services.errors import ServiceError
+from ..services.financial_display import is_settled_return_credit, member_financial_summary, withdrawal_display
 from ..services.payments import available_deposit_addresses
 from ..services.wallet import (
     request_deposit,
     request_withdrawal,
-    wallet_totals,
-    maximum_gross_withdrawal_cents,
-    eligible_earnings_summary,
     preview_withdrawal_intent,
 )
 from ..services.email_otp import OTPError, issue_challenge, verify_challenge
 from ..services.withdrawal_addresses import (
-    active_withdrawal_address,
     begin_address_verification,
     complete_address_verification,
 )
@@ -46,17 +43,71 @@ def _wallet_context(
     pending_deposits = _query_transactions(g.user, kind="deposit")
     pending_withdrawals = _query_transactions(g.user, kind="withdrawal")
     recent = _query_transactions(g.user, kind=None, pending=False)
-    totals = wallet_totals(g.user)
-    eligible_earnings = eligible_earnings_summary(g.user)
+    totals, credited_earnings = member_financial_summary(g.user)
+    active_principal_cents = db.session.scalar(
+        select(func.coalesce(func.sum(Investment.principal_cents), 0)).where(
+            Investment.tenant_id == g.user.tenant_id,
+            Investment.user_id == g.user.id,
+            Investment.status == "active",
+        )
+    )
+    eligible_earnings = withdrawal_display(g.user)
+    bonus_statuses = credited_earnings["spot"]["statuses"]
+    historical_return_ids = credited_earnings["historical_return_ids"]
+    transaction_labels = {}
+    for transaction in recent:
+        if transaction.id in credited_earnings["disputed_link_ids"]:
+            transaction_labels[transaction.id] = "Historical link · Manual review"
+            continue
+        details = transaction.details or {}
+        if transaction.status != "completed":
+            continue
+        if transaction.direction != "credit":
+            if transaction.kind in ("return", "referral"):
+                transaction_labels[transaction.id] = "Earnings debit · Review"
+            continue
+        if transaction.kind == "return":
+            if details.get("credit_type") == "deposit_bonus":
+                transaction_labels[transaction.id] = {
+                    "vested": "Spot Bonus Credit · Vested",
+                    "waiting": "Spot Bonus Credit · Within 24 hours",
+                    "review": "Historical spot bonus · Review required",
+                }[bonus_statuses.get(transaction.id, "review")]
+            elif is_settled_return_credit(transaction, historical_return_ids):
+                transaction_labels[transaction.id] = "Settled Investment Return"
+            else:
+                transaction_labels[transaction.id] = "Unclassified Historical Return · Review"
+        elif transaction.kind == "referral":
+            level = credited_earnings["referrals"].get(transaction.id, {}).get("level")
+            transaction_labels[transaction.id] = (
+                f"Level Income · Level {level}" if level
+                else "Unclassified Historical Referral · Review"
+            )
+
+    unsettled_return_cents = db.session.scalar(
+        select(func.coalesce(func.sum(InvestmentReturnAccrual.amount_cents), 0))
+        .select_from(InvestmentReturnAccrual)
+        .join(
+            Investment,
+            (Investment.id == InvestmentReturnAccrual.investment_id)
+            & (Investment.tenant_id == InvestmentReturnAccrual.tenant_id),
+        )
+        .where(
+            Investment.user_id == g.user.id,
+            Investment.tenant_id == g.user.tenant_id,
+            InvestmentReturnAccrual.tenant_id == g.user.tenant_id,
+            InvestmentReturnAccrual.settlement_id.is_(None),
+            InvestmentReturnAccrual.historical_transaction_id.is_(None),
+        )
+    ) or 0
     today = utc_today()
     next_month = add_months(today.replace(day=1), 1)
     next_window = next(
         (today.replace(day=day) for day in WITHDRAWAL_REQUEST_DAYS if day > today.day),
         next_month.replace(day=WITHDRAWAL_REQUEST_DAYS[0]),
     )
-    maximum_gross = maximum_gross_withdrawal_cents(totals["available_cents"])
     addresses = available_deposit_addresses()
-    withdrawal_address = active_withdrawal_address(g.user)
+    withdrawal_open = eligible_earnings["window_open"]
     address_change_history = list(
         db.session.scalars(
             select(WithdrawalAddressChangeRequest)
@@ -75,12 +126,27 @@ def _wallet_context(
         deposit_form = DepositForm(network="")
     return {
         "totals": totals,
+        "active_principal_cents": active_principal_cents,
         "available_earnings_cents": eligible_earnings["requestable_cents"],
         "eligible_earnings": eligible_earnings,
-        "maximum_gross_withdrawal_cents": eligible_earnings["scheduled_available_cents"],
-        "has_withdrawable_earnings": eligible_earnings["scheduled_available_cents"] >= current_app.config["WITHDRAWAL_MIN_CENTS"],
-        "withdrawal_open": today.day in WITHDRAWAL_REQUEST_DAYS,
-        "next_withdrawal_window": next_window,
+        "credited_earnings": credited_earnings,
+        "maximum_gross_withdrawal_cents": eligible_earnings["available_earnings_cents"],
+        "maximum_requestable_gross_cents": eligible_earnings["requestable_cents"],
+        "maximum_requestable_fee_cents": eligible_earnings["fee_cents"],
+        "maximum_requestable_net_cents": eligible_earnings["net_cents"],
+        "withdrawal_fee_bps": WITHDRAWAL_FEE_BPS,
+        "withdrawal_window_open": withdrawal_open,
+        "next_withdrawal_window": today if withdrawal_open else next_window,
+        "spot_bonus_earned_cents": credited_earnings["spot_bonus_cents"],
+        "level_income_earned_cents": credited_earnings["level_income_cents"],
+        "level_income_by_level": credited_earnings["level_income_by_level"],
+        "settled_return_credited_cents": credited_earnings["settled_return_cents"],
+        "unsettled_return_cents": int(unsettled_return_cents),
+        "total_credited_earnings_cents": credited_earnings["total_credited_earnings_cents"],
+        "completed_gross_withdrawals_cents": totals["lifetime_withdrawals_cents"],
+        "ambiguous_earning_cents": credited_earnings["ambiguous_earning_cents"],
+        "transaction_labels": transaction_labels,
+        "withdrawal_open": withdrawal_open,
         "deposit_form": deposit_form,
         "withdrawal_form": withdrawal_form or WithdrawalForm(),
         "spot_form": spot_form or SpotWithdrawalForm(prefix="spot-"),
@@ -88,7 +154,7 @@ def _wallet_context(
         "pending_deposits": pending_deposits,
         "pending_withdrawals": pending_withdrawals,
         "recent_transactions": recent,
-        "withdrawal_address": withdrawal_address,
+        "withdrawal_address": eligible_earnings["address"],
         "address_change_history": address_change_history,
         "pending_address_change": pending_address_change,
         "withdrawal_address_form": withdrawal_address_form or WithdrawalAddressForm(),

@@ -23,34 +23,53 @@
     <small>{{ summary.active_count }} active position{{ "s" if summary.active_count != 1 }}</small>
   </div>
   <div class="mini-stat">
-    <span>Cumulative earnings</span>
-    <strong>{{ cumulative_earnings_cents|money }}</strong>
-    <small class="positive-text">Total recorded earnings before withdrawals</small>
+    <span>Total credited earnings</span>
+    <strong>{{ credited_earnings.total_credited_earnings_cents|money }}</strong>
+    <small>Spot bonuses, level income and settled returns</small>
   </div>
   <div class="mini-stat">
     <span>Settled investment returns</span>
-    <strong>{{ eligible_earnings.daily_return_earned_cents|money }}</strong>
+    <strong>{{ credited_earnings.settled_return_cents|money }}</strong>
     <small>Cumulative returns posted to your wallet</small>
   </div>
   <div class="mini-stat">
     <span>Spot bonus earned</span>
-    <strong>{{ eligible_earnings.spot_bonus_cents|money }}</strong>
-    <small>{{ eligible_earnings.spot_available_cents|money }} available after 24 hours</small>
+    <strong>{{ credited_earnings.spot_bonus_cents|money }}</strong>
+    <small>{{ credited_earnings.spot.vested_cents|money }} vested before withdrawals</small>
+  </div>
+  <div class="mini-stat">
+    <span>Unsettled daily returns</span>
+    <strong>{{ summary.unsettled_return_cents|money }}</strong>
+    <small>Added to wallet cash at settlement</small>
+  </div>
+  <div class="mini-stat">
+    <span>Completed gross withdrawals</span>
+    <strong>{{ totals.lifetime_withdrawals_cents|money }}</strong>
+    <small>Includes service fees</small>
+  </div>
+  <div class="mini-stat">
+    <span>Total Net Earnings</span>
+    <strong>{{ total_net_earnings_cents|money }}</strong>
+    <small>Credited earnings plus unsettled returns, less completed gross withdrawals</small>
+  </div>
+  <div class="mini-stat">
+    <span>Wallet cash</span>
+    <strong>{{ totals.available_cents|money }}</strong>
+    <small>Withdrawal reserved {{ totals.pending_cents|money }}</small>
   </div>
 </div>
+{% if credited_earnings.ambiguous_earning_cents %}
+<p class="panel-note" role="status">{{ credited_earnings.ambiguous_earning_cents|money }} in completed historical credits needs attribution review and is excluded from categorized totals. Existing records are unchanged.</p>
+{% endif %}
 
-<p class="panel-note">Wallet cash {{ totals.available_cents|money }} · Withdrawal reserved {{ totals.pending_cents|money }}.</p>
-<p class="panel-note">Unsettled investment accruals {{ summary.unsettled_return_cents|money }}. These become wallet funds on settlement.</p>
-
-<p class="panel-note">Scheduled returns and referral balance
-  {{ eligible_earnings.scheduled_available_cents|money }}. Request at least $15 on the
-  10th or 25th UTC. Spot bonuses are withdrawn separately after 24 hours.
-  Currently withdrawable {{ eligible_earnings.requestable_cents|money }} across both withdrawal types.
-  <a href="{{ url_for('wallet.index') }}#withdraw">Open withdrawal forms</a>.</p>
+<section class="dashboard-financial-card" aria-label="Withdrawal eligibility">
+  {% include "components/withdrawal_summary.html" %}
+  <a href="{{ url_for('wallet.index') }}#withdraw">Open withdrawal forms</a>
+</section>
 
 <div class="portfolio-layout">
   <div class="portfolio-main">
-    <section class="panel">
+    <section class="panel" id="accounts">
       <div class="panel-head">
         <div>
           <span class="panel-eyebrow">Your accounts</span>
@@ -76,8 +95,20 @@
 
           <div class="position-metrics">
             <div><span>Account amount</span><strong>{{ investment.principal_cents|money }}</strong></div>
-            <div><span>{{ "Account tier" if investment.monthly_return_base_cents is not none else "Original rate" }}</span><strong>{{ investment.display_plan_name if investment.monthly_return_base_cents is not none else investment.monthly_rate_percent }}</strong></div>
-            <div><span>Ends</span><strong>{{ investment.matures_on|date("%b %Y") }}</strong></div>
+            <div><span>Saved return terms</span><strong>{{ investment.display_plan_name }} · {{ investment.monthly_rate_percent }}</strong><small>{{ investment.monthly_return_cents|money if investment.monthly_return_cents is not none else "Needs review" }} monthly reference</small></div>
+            <div><span>Start date</span><strong>{{ investment.start_on|date("%b %d, %Y") }}</strong></div>
+            <div><span>Maturity date</span><strong>{{ investment.matures_on|date("%b %d, %Y") }}</strong><small>{{ accrual_metrics[investment.id].remaining_days }} days remaining</small></div>
+          </div>
+
+          {% set metrics = accrual_metrics[investment.id] %}
+          {% set latest = latest_accruals.get(investment.id) %}
+          <div class="investment-accrual-summary" aria-label="Recorded investment return summary">
+            <div><span>Latest daily accrual</span><strong>{{ latest.amount_cents|money if latest else "$0.00" }}</strong></div>
+            <div><span>Total recorded daily returns</span><strong>{{ metrics.total_cents|money }}</strong></div>
+            <div><span>Accumulated unsettled returns</span><strong>{{ metrics.unsettled_cents|money }}</strong></div>
+            {% set review = metrics.total_cents - metrics.settled_cents - metrics.unsettled_cents %}
+            {% if review %}<div><span>Historical links · Manual review</span><strong>{{ review|money }}</strong></div>{% endif %}
+            <div><span>Settled investment returns</span><strong>{{ metrics.settled_cents|money }}</strong></div>
           </div>
 
           {% if investment.return_reconciliation_state != 'ready' %}
@@ -95,7 +126,7 @@
 
           {% if investment.status == "active" %}
           <div class="position-schedule">
-            <div class="position-schedule-head"><span>Upcoming daily accruals</span><span>Settlement on the 10th and 25th UTC</span></div>
+            <div class="position-schedule-head"><span>Upcoming daily accrual estimates</span><span>Settlement on the 10th and 25th UTC</span></div>
             {% for item in schedules[investment.id] %}
               <div class="position-schedule-row">
                 <span class="schedule-dot"></span>
@@ -104,16 +135,17 @@
                 <strong>+{{ item.amount_cents|money }}</strong>
               </div>
             {% else %}
-              <p class="muted-copy">No more payments scheduled.</p>
+              <p class="muted-copy">No future accrual estimates available.</p>
             {% endfor %}
           </div>
 
           {% else %}
           <div class="position-complete">
             <span>{{ icon("check", 16) }}</span>
-            <p>{{ paid_count }} of {{ payment_count }} daily periods settled. Projected total: <strong>{{ schedule_totals[investment.id]|money }}</strong>.</p>
+            <p>{{ paid_count }} of {{ payment_count }} daily periods settled. Estimated term total: <strong>{{ schedule_totals[investment.id]|money }}</strong>. Recorded unsettled returns remain listed above.</p>
           </div>
           {% endif %}
+          <a class="text-link investment-accrual-history-link" href="{{ url_for('portfolio.accrual_history', investment_id=investment.id) }}">View full recorded daily accrual history {{ icon("arrow-right", 14) }}</a>
         </article>
         {% endfor %}
       </div>

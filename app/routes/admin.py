@@ -14,8 +14,10 @@ from ..forms import (
     AdminUserForm, ProfileChangeDecisionForm, WithdrawalAddressDecisionForm,
 )
 from ..models import (
+    AdminFeeCredit,
     AdminFeeWallet,
     Investment,
+    InvestmentReturnAccrual,
     ProfileChangeRequest,
     Transaction,
     Tenant,
@@ -25,6 +27,9 @@ from ..models import (
 )
 from ..security import admin_required
 from ..services.errors import ServiceError
+from ..services.wallet import historical_return_links
+from ..services.financial_display import is_settled_return_credit, spot_bonus_summary
+from ..services.referral_display import classify_referrals
 from ..services.investments import payout_accrual_summary
 from ..services.payout_forecast import build_daily_return_forecast, build_payout_forecast
 from ..services.referrals import get_referral_overview
@@ -134,18 +139,44 @@ def finance():
     accounts = list(db.session.scalars(select(Investment)).all())
     funded_accounts = [account for account in accounts if account.status != "cancelled"]
     active_accounts = [account for account in accounts if account.status == "active"]
-    deployed_cents = sum(account.principal_cents for account in funded_accounts)
-
-    completed_deposits = list(
-        db.session.scalars(
-            select(Transaction).where(
-                Transaction.kind == "deposit", Transaction.status == "completed"
-            )
-        ).all()
+    active_principal_cents = sum(account.principal_cents for account in active_accounts)
+    completed_transactions = list(db.session.scalars(
+        select(Transaction).where(Transaction.status == "completed")
+    ).all())
+    historical_return_ids, disputed = historical_return_links(user=None)
+    bonuses = spot_bonus_summary(completed_transactions, disputed=disputed)
+    referrals = classify_referrals(completed_transactions, disputed=disputed)
+    level_income_credited_cents = sum(
+        row["amount_cents"] for row in referrals.values() if not row["ambiguous"]
     )
+    unclassified_referral_cents = sum(
+        row["amount_cents"] for row in referrals.values() if row["ambiguous"]
+    )
+    settled_return_credited_cents = 0
+    completed_gross_withdrawals_cents = 0
+    for tx in completed_transactions:
+        if is_settled_return_credit(tx, historical_return_ids, disputed):
+            settled_return_credited_cents += tx.amount_cents
+        elif tx.kind == "withdrawal" and tx.direction == "debit":
+            completed_gross_withdrawals_cents += tx.amount_cents
+
+    recorded_daily_return_cents = int(db.session.scalar(
+        select(func.coalesce(func.sum(InvestmentReturnAccrual.amount_cents), 0))
+    ) or 0)
+    unsettled_daily_return_cents = int(db.session.scalar(
+        select(func.coalesce(func.sum(InvestmentReturnAccrual.amount_cents), 0))
+        .select_from(InvestmentReturnAccrual)
+        .join(Investment,
+              (Investment.id == InvestmentReturnAccrual.investment_id)
+              & (Investment.tenant_id == InvestmentReturnAccrual.tenant_id))
+        .where(InvestmentReturnAccrual.settlement_id.is_(None),
+               InvestmentReturnAccrual.historical_transaction_id.is_(None))
+    ) or 0)
     daily_progress_rate_cents = payout_accrual_summary(active_accounts)["daily_rate_cents"]
 
-    wallets = list(db.session.scalars(select(Wallet)).all())
+    wallets = list(db.session.scalars(
+        select(Wallet).join(User, User.id == Wallet.user_id).where(User.role != "admin")
+    ).all())
     wallet_available_cents = sum(wallet.available_balance_cents for wallet in wallets)
     wallet_reserved_cents = sum(wallet.pending_withdrawal_cents for wallet in wallets)
     pending_withdrawals = list(
@@ -173,22 +204,41 @@ def finance():
     )
 
     payout_runs = build_daily_return_forecast(active_accounts, days=30, start_date=today)
+    admin_fee_balance_cents = int(db.session.scalar(
+        select(func.coalesce(func.sum(AdminFeeWallet.balance_cents), 0))
+    ) or 0)
+    admin_fee_credits_cents = int(db.session.scalar(
+        select(func.coalesce(func.sum(AdminFeeCredit.amount_cents), 0))
+    ) or 0)
 
     return render_template(
         "admin/finance.html",
         active_page="admin_finance",
-        deployed_cents=deployed_cents,
+        historical_review_count=len(disputed),
+        historical_review_cents=sum(tx.amount_cents for tx in completed_transactions
+                                    if tx.id in disputed and tx.kind == "return" and tx.direction == "credit"),
+        deployed_cents=active_principal_cents,
+        active_principal_cents=active_principal_cents,
         funded_account_count=len(funded_accounts),
         active_account_count=len(active_accounts),
         member_count=member_count,
-        completed_deposit_count=len(completed_deposits),
+        completed_deposit_count=len(bonuses["verified_deposit_ids"]),
+        total_verified_deposits_cents=bonuses["verified_deposit_cents"],
+        recorded_daily_return_cents=recorded_daily_return_cents,
+        unsettled_daily_return_cents=unsettled_daily_return_cents,
+        settled_return_credited_cents=settled_return_credited_cents,
+        spot=bonuses,
+        level_income_credited_cents=level_income_credited_cents,
+        unclassified_referral_cents=unclassified_referral_cents,
+        completed_gross_withdrawals_cents=completed_gross_withdrawals_cents,
         daily_progress_rate_cents=daily_progress_rate_cents,
         wallet_available_cents=wallet_available_cents,
         wallet_reserved_cents=wallet_reserved_cents,
         pending_deposit_cents=pending_deposit_cents,
         pending_withdrawal_count=len(pending_withdrawals),
         withdrawal_net_cents=withdrawal_net_cents,
-        admin_fee_balance_cents=int(db.session.scalar(select(func.coalesce(func.sum(AdminFeeWallet.balance_cents), 0))) or 0),
+        admin_fee_balance_cents=admin_fee_balance_cents,
+        admin_fee_credits_cents=admin_fee_credits_cents,
         payout_runs=payout_runs,
         upcoming_account_payout_cents=sum(row["amount_cents"] for row in payout_runs),
     )
