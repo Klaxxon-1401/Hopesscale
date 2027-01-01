@@ -24,6 +24,7 @@ from ..services.wallet import (
     wallet_totals,
     maximum_gross_withdrawal_cents,
     eligible_earnings_summary,
+    preview_withdrawal_intent,
 )
 from ..services.email_otp import OTPError, issue_challenge, verify_challenge
 from ..services.withdrawal_addresses import (
@@ -166,17 +167,110 @@ def _submit_withdrawal(bucket: str):
     form = SpotWithdrawalForm(prefix="spot-") if bucket == "spot" else WithdrawalForm()
     if form.validate_on_submit():
         try:
-            request_withdrawal(
-                user=g.user, amount_cents=form.amount.cents,
-                bucket=bucket, request_token=form.request_token.data,
+            intent = preview_withdrawal_intent(
+                user=g.user, amount_cents=form.amount.cents, bucket=bucket,
+                request_token=form.request_token.data,
+            )
+            challenge = issue_challenge(
+                g.user, "withdrawal", context=intent["context"],
+                context_kind="withdrawal_request",
             )
         except ServiceError as exc:
             flash(exc.message, "error")
+        except OTPError as exc:
+            flash(str(exc), "error")
         else:
-            flash("Withdrawal requested. The 2% fee is deducted from your request.", "success")
-            return redirect(url_for("wallet.index"))
+            session["withdrawal_intent"] = {
+                "challenge_id": str(challenge.id), "bucket": intent["bucket"],
+                "amount_cents": intent["amount_cents"], "fee_cents": intent["fee_cents"],
+                "net_cents": intent["net_cents"], "network": intent["network"],
+                "destination": intent["destination"], "request_token": intent["request_token"],
+                "context": intent["context"],
+            }
+            flash("Review the payout details and enter the email code to confirm.", "success")
+            return redirect(url_for("wallet.verify_withdrawal"))
     context = _wallet_context(spot_form=form) if bucket == "spot" else _wallet_context(withdrawal_form=form)
     return render_template("wallet/index.html", **context), 400
+
+
+def _withdrawal_intent_from_session():
+    intent = session.get("withdrawal_intent")
+    if not isinstance(intent, dict):
+        return None
+    try:
+        challenge_id = uuid.UUID(str(intent.get("challenge_id")))
+        bucket = intent["bucket"]
+        amount = int(intent["amount_cents"])
+        fee = int(intent["fee_cents"])
+        net = int(intent["net_cents"])
+        token = str(intent["request_token"])
+        context = str(intent["context"])
+        network = str(intent["network"])
+        destination = str(intent["destination"])
+        if bucket not in {"spot", "scheduled"} or min(amount, fee, net) < 0 or not all((token, context, network, destination)):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {**intent, "challenge_id": challenge_id, "amount_cents": amount,
+            "fee_cents": fee, "net_cents": net}
+
+
+@wallet_bp.route("/withdraw/verify", methods=["GET", "POST"])
+@login_required
+@limiter.limit("10 per hour", methods=["POST"])
+def verify_withdrawal():
+    intent = _withdrawal_intent_from_session()
+    if intent is None:
+        session.pop("withdrawal_intent", None)
+        flash("Start a withdrawal request again to verify its details.", "warning")
+        return redirect(url_for("wallet.index"))
+    form = WithdrawalAddressOTPForm()
+    if form.validate_on_submit():
+        try:
+            verified_user = verify_challenge(
+                intent["challenge_id"], "withdrawal", form.code.data,
+                context=intent["context"], context_kind="withdrawal_request", commit=False,
+            )
+            if verified_user.id != g.user.id or verified_user.tenant_id != g.user.tenant_id:
+                raise OTPError("This verification code belongs to another account.")
+            request_withdrawal(
+                user=g.user, amount_cents=intent["amount_cents"], bucket=intent["bucket"],
+                request_token=intent["request_token"],
+                authorization_challenge_id=intent["challenge_id"],
+                expected_intent_context=intent["context"],
+            )
+        except (OTPError, ServiceError) as exc:
+            if isinstance(exc, ServiceError):
+                session.pop("withdrawal_intent", None)
+            flash(exc.message if isinstance(exc, ServiceError) else str(exc), "error")
+        else:
+            session.pop("withdrawal_intent", None)
+            flash("Withdrawal requested. The 2% fee is deducted from your request.", "success")
+            return redirect(url_for("wallet.index"))
+    return render_template("wallet/verify_withdrawal.html", form=form, intent=intent, active_page="wallet")
+
+
+@wallet_bp.post("/withdraw/verify/resend")
+@login_required
+@limiter.limit("5 per hour", methods=["POST"])
+def resend_withdrawal_otp():
+    intent = _withdrawal_intent_from_session()
+    if intent is None:
+        session.pop("withdrawal_intent", None)
+        flash("Start a withdrawal request again to verify its details.", "warning")
+        return redirect(url_for("wallet.index"))
+    try:
+        challenge = issue_challenge(
+            g.user, "withdrawal", resend_challenge_id=intent["challenge_id"],
+            context=intent["context"], context_kind="withdrawal_request",
+        )
+    except OTPError as exc:
+        flash(str(exc), "error")
+    else:
+        intent["challenge_id"] = str(challenge.id)
+        session["withdrawal_intent"] = intent
+        flash("A new verification code was sent to your verified email address.", "success")
+    return redirect(url_for("wallet.verify_withdrawal"))
 
 
 def _start_address_otp(operation: str):
@@ -247,7 +341,8 @@ def verify_withdrawal_address():
     if form.validate_on_submit():
         try:
             user = verify_challenge(
-                challenge_id, "withdrawal", form.code.data, context=context
+                challenge_id, "withdrawal", form.code.data, context=context,
+                context_kind="withdrawal_address",
             )
             if user.id != g.user.id or user.tenant_id != g.user.tenant_id:
                 raise OTPError("This verification code belongs to another account.")
@@ -283,7 +378,8 @@ def resend_withdrawal_address_otp():
     challenge_id, _operation, _network, _address, context = pending
     try:
         challenge = issue_challenge(
-            g.user, "withdrawal", resend_challenge_id=challenge_id, context=context
+            g.user, "withdrawal", resend_challenge_id=challenge_id, context=context,
+            context_kind="withdrawal_address",
         )
     except OTPError as exc:
         flash(str(exc), "error")

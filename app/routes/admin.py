@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from ..constants import TIERS
@@ -18,6 +18,7 @@ from ..models import (
     Investment,
     ProfileChangeRequest,
     Transaction,
+    Tenant,
     User,
     Wallet,
     WithdrawalAddressChangeRequest,
@@ -660,9 +661,9 @@ def decide_withdrawal_address_change(request_id: uuid.UUID):
 @admin_required
 def referral_sets_index():
     from ..models import ReferralLevelSet, ReferralMembership, ReferralDepositSnapshot
-    sets = db.session.scalars(select(ReferralLevelSet).where(
-        ReferralLevelSet.tenant_id == g.user.tenant_id
-    ).order_by(ReferralLevelSet.created_at.desc())).all()
+    sets = db.session.scalars(select(ReferralLevelSet).order_by(
+        ReferralLevelSet.created_at.desc()
+    )).all()
     raw_set_id = request.args.get("set_id")
     selected_set = None
     if raw_set_id:
@@ -675,12 +676,10 @@ def referral_sets_index():
             abort(404)
     elif sets:
         selected_set = sets[0]
-    members = db.session.scalars(select(ReferralMembership).where(
-        ReferralMembership.tenant_id == g.user.tenant_id)).all()
+    members = db.session.scalars(select(ReferralMembership)).all()
     reviews = db.session.execute(select(ReferralDepositSnapshot, Transaction).join(
         Transaction, Transaction.id == ReferralDepositSnapshot.deposit_id
-    ).where(ReferralDepositSnapshot.tenant_id == g.user.tenant_id,
-            Transaction.status == "pending")).all()
+    ).where(Transaction.status == "pending")).all()
     previews = {}
     for snapshot, deposit in reviews:
         try:
@@ -688,7 +687,7 @@ def referral_sets_index():
             previews[snapshot.id] = (chain, referral_sets.attribution_digest(chain))
         except ServiceError:
             previews[snapshot.id] = (None, None)
-    users = {u.id: u for u in db.session.scalars(select(User).where(User.tenant_id == g.user.tenant_id))}
+    users = {u.id: u for u in db.session.scalars(select(User))}
     tree = referral_sets.set_tree(g.user, selected_set) if selected_set else None
     return render_template("admin/referral_sets.html", sets=sets, members=members,
                            reviews=reviews, previews=previews, users=users,
@@ -723,7 +722,10 @@ def referral_set_action(set_id, action):
 def correct_referral_parent(member_id):
     try:
         set_id = uuid.UUID(request.form.get("set_id", ""))
-        referral_sets.correct_parent(g.user, member_id, set_id)
+        referral_sets.map_member(
+            g.user, member_id, set_id, reason=request.form.get("reason", ""),
+            expected_digest=request.form.get("preview_digest", ""),
+        )
         db.session.commit()
     except (ValueError, ServiceError) as exc:
         db.session.rollback()
@@ -733,7 +735,88 @@ def correct_referral_parent(member_id):
         raise
     else:
         flash("Referral parent corrected for future requests.", "success")
-    return redirect(url_for("admin.referral_sets_index"))
+    return redirect(url_for("admin.referral_mapping"))
+
+
+@admin_bp.get("/referral-mapping")
+@admin_required
+def referral_mapping():
+    from ..models import ReferralLevelSet, ReferralMembership
+
+    search = (request.args.get("q") or "").strip()[:100]
+    mapped_exists = exists(select(ReferralMembership.id).where(
+        ReferralMembership.user_id == User.id
+    ))
+    unmapped = list(db.session.scalars(select(User).where(
+        ~mapped_exists,
+    ).order_by(User.created_at.desc()).limit(200)).all())
+    search_results = []
+    search_memberships = {}
+    if search:
+        pattern = f"%{search}%"
+        search_conditions = [
+            User.full_name.ilike(pattern), User.email.ilike(pattern),
+            User.referral_code.ilike(pattern),
+        ]
+        try:
+            search_conditions.append(User.id == uuid.UUID(search))
+        except (TypeError, ValueError):
+            pass
+        search_results = list(db.session.scalars(select(User).where(or_(
+            *search_conditions
+        )).order_by(User.full_name, User.email).limit(100)).all())
+        if search_results:
+            search_memberships = {
+                item.user_id: item for item in db.session.scalars(select(ReferralMembership).where(
+                    ReferralMembership.user_id.in_([member.id for member in search_results])
+                )).all()
+            }
+    sets = list(db.session.scalars(select(ReferralLevelSet).where(
+        ReferralLevelSet.status == "approved"
+    ).order_by(ReferralLevelSet.created_at.desc()).limit(500)).all())
+    tenants = {tenant.id: tenant.name for tenant in db.session.scalars(select(Tenant)).all()}
+    preview = None
+    raw_member_id = request.args.get("preview_member_id")
+    raw_set_id = request.args.get("target_set_id")
+    if raw_member_id and raw_set_id:
+        try:
+            preview = referral_sets.preview_mapping(
+                g.user, uuid.UUID(raw_member_id), uuid.UUID(raw_set_id)
+            )
+        except (ValueError, ServiceError) as exc:
+            flash(exc.message if isinstance(exc, ServiceError) else "Choose a valid member and set.", "error")
+    return render_template(
+        "admin/referral_mapping.html", unmapped_members=unmapped,
+        search_results=search_results, search_memberships=search_memberships,
+        search=search, referral_sets=sets,
+        tenants=tenants, preview=preview, active_page="admin_referrals",
+    )
+
+
+@admin_bp.post("/referral-mapping")
+@admin_required
+def apply_referral_mapping():
+    try:
+        member_id = uuid.UUID(request.form.get("member_id", ""))
+        set_id = uuid.UUID(request.form.get("set_id", ""))
+        referral_sets.map_member(
+            g.user, member_id, set_id,
+            reason=request.form.get("reason", ""),
+            expected_digest=request.form.get("preview_digest", ""),
+        )
+        db.session.commit()
+    except (ValueError, ServiceError) as exc:
+        db.session.rollback()
+        flash(exc.message if isinstance(exc, ServiceError) else "Choose a valid member and set.", "error")
+    except IntegrityError:
+        db.session.rollback()
+        flash("The mapping changed concurrently. Review the hierarchy and try again.", "error")
+    except Exception:
+        db.session.rollback()
+        raise
+    else:
+        flash("Referral mapping saved. Existing downstream members and historical earnings were preserved.", "success")
+    return redirect(url_for("admin.referral_mapping"))
 
 
 @admin_bp.post("/referral-deposits/<uuid:deposit_id>/review")

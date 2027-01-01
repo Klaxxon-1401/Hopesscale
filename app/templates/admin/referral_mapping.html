@@ -1,0 +1,88 @@
+{% extends "layouts/app.html" %}
+{% block title %}Referral mapping · Hopesscale{% endblock %}
+{% block app_content %}
+<div class="page-head"><div class="page-head-copy">
+  <span class="eyebrow">Administrator · all workspaces</span>
+  <h1>Referral member mapping</h1>
+  <p>Map an unmapped member or correct an existing parent. The member’s workspace and financial history stay unchanged.</p>
+</div><div class="page-actions"><a class="button button-secondary" href="{{ url_for('admin.referral_sets_index') }}">Referral sets</a></div></div>
+
+<section class="panel">
+  <h2>Find a member</h2>
+  <form method="get" action="{{ url_for('admin.referral_mapping') }}" class="referral-tree-picker">
+    <label for="referral-member-search">Name, email or member ID</label>
+    <input id="referral-member-search" name="q" value="{{ search }}" maxlength="100" autocomplete="off">
+    <button class="button button-secondary" type="submit">Search</button>
+  </form>
+  {% if search_results %}
+  <div class="responsive-table"><table class="data-table">
+    <thead><tr><th>Member</th><th>Workspace</th><th>Member ID</th><th>Current mapping</th><th>Preview</th></tr></thead>
+    <tbody>{% for member in search_results %}
+      {% set current = search_memberships.get(member.id) %}
+      <tr>
+        <td>{{ member.private_name }}<br><small>{{ member.email }}</small></td>
+        <td>{{ tenants[member.tenant_id] }}</td>
+        <td>{{ member.referral_code }}</td>
+        <td>{% if current %}Mapped{% else %}Unmapped{% endif %}</td>
+        <td><form method="get" action="{{ url_for('admin.referral_mapping') }}" class="referral-map-inline">
+          <input type="hidden" name="q" value="{{ search }}">
+          <input type="hidden" name="preview_member_id" value="{{ member.id }}">
+          <select name="target_set_id" required aria-label="Target set for {{ member.private_name }}">
+            <option value="">Choose approved set</option>
+            {% for item in referral_sets %}<option value="{{ item.id }}">{{ item.code }} · {{ tenants[item.tenant_id] }}</option>{% endfor %}
+          </select><button class="button button-small">Preview</button>
+        </form></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% elif search %}<p class="empty-state-copy">No members match that search.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Unmapped members</h2>
+  <p class="panel-note">These members have no incoming referral membership. Select a member and approved set to preview a mapping.</p>
+  {% if unmapped_members %}
+  <div class="responsive-table"><table class="data-table">
+    <thead><tr><th>Member</th><th>Workspace</th><th>Member ID</th><th>Registered</th><th>Preview</th></tr></thead>
+    <tbody>{% for member in unmapped_members %}<tr>
+      <td>{{ member.private_name }}<br><small>{{ member.email }}</small></td>
+      <td>{{ tenants[member.tenant_id] }}</td><td>{{ member.referral_code }}</td>
+      <td>{{ member.created_at|date("%d %b %Y") }}</td>
+      <td><form method="get" action="{{ url_for('admin.referral_mapping') }}" class="referral-map-inline">
+        <input type="hidden" name="preview_member_id" value="{{ member.id }}">
+        <select name="target_set_id" required aria-label="Target set for {{ member.private_name }}">
+          <option value="">Choose approved set</option>
+          {% for item in referral_sets %}<option value="{{ item.id }}">{{ item.code }} · {{ tenants[item.tenant_id] }}</option>{% endfor %}
+        </select><button class="button button-small">Preview</button>
+      </form></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="empty-state-copy">No unmapped members were found.</p>{% endif %}
+</section>
+
+{% if preview %}
+<section class="panel">
+  <h2>Mapping preview</h2>
+  <p><strong>{{ preview.member.full_name }}</strong> · {{ preview.member.email }} · {{ tenants[preview.member.tenant_id] }}</p>
+  <p>Member workspace remains <strong>{{ tenants[preview.member.tenant_id] }}</strong>. Current mapping:
+    {% if preview.membership %}{{ preview.membership.level_set_id }}{% else %}Unmapped{% endif %}.</p>
+  <div class="mapping-preview-chain">
+    {% for ancestor in preview.ancestry %}<span>{{ ancestor.private_name }} ({{ ancestor.referral_code }})</span><b>→</b>{% endfor %}
+    <strong>{{ preview.member.private_name }} ({{ preview.member.referral_code }}) · Level 1 under {{ preview.target_set.code }}</strong>
+  </div>
+  <p class="panel-note">The existing five-level downstream network of {{ preview.downstream_count }} active members remains attached. Only future qualifying deposits use the new parent.</p>
+  {% if preview.downstream_members %}<ul class="mapping-preview-downline" aria-label="Preserved downstream members">
+    {% for item in preview.downstream_members %}<li>Current downstream level {{ item.level }} · {{ item.user.private_name }} · {{ item.user.referral_code }}</li>{% endfor %}
+  </ul>{% endif %}
+  <form method="post" action="{{ url_for('admin.apply_referral_mapping') }}" class="auth-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="member_id" value="{{ preview.member.id }}">
+    <input type="hidden" name="set_id" value="{{ preview.target_set.id }}">
+    <input type="hidden" name="preview_digest" value="{{ preview.digest }}">
+    <label for="mapping-reason">Reason for mapping or parent correction</label>
+    <textarea id="mapping-reason" name="reason" rows="3" maxlength="500" required></textarea>
+    <button class="button button-primary" type="submit">Confirm referral mapping</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

@@ -64,7 +64,8 @@ def test_initial_codes_parallel_sets_and_global_membership(app):
     assert db.session.scalar(select(ReferralMembership.level_set_id).where(
         ReferralMembership.user_id == a.id)) == first.id
     db.session.add(ReferralMembership(tenant_id=owner.tenant_id, user_id=a.id,
-        level_set_id=second.id, code_used=second.code, active=True))
+        member_tenant_id=a.tenant_id, level_set_id=second.id,
+        code_used=second.code, active=True))
     with pytest.raises(IntegrityError):
         db.session.commit()
     db.session.rollback()
@@ -174,7 +175,7 @@ def test_snapshot_survives_parent_correction_and_suspension(app):
     with pytest.raises(ServiceError):
         invited(extra.code)
     db.session.rollback()
-    referral_sets.correct_parent(admin, member.id, root_initial_id(root))
+    referral_sets.correct_parent(admin, member.id, root_initial_id(root), reason="Approved attribution correction")
     db.session.commit()
     admin_confirm_deposit(transaction_id=pending.id, admin_email=admin.email,
                           external_tx_id=pending.external_reference)
@@ -202,15 +203,24 @@ def test_suspended_set_existing_members_still_generate_commissions(app):
         ReferralAward.deposit_id == deposit.id)) == root.id
 
 
-def test_corrections_reject_cycles_and_other_tenants(app):
+def test_corrections_reject_cycles_and_allow_global_admin_cross_workspace(app):
     root = make_user(email="cycle-root@example.com")
     admin = admin_for(root)
     child = invited(root.referral_code)
     other = make_user(email="other-tenant@example.com", workspace_name="Other workspace")
-    for target in (root_initial_id(child), root_initial_id(other)):
-        with pytest.raises(ServiceError):
-            referral_sets.correct_parent(admin, child.id, target)
-        db.session.rollback()
+    with pytest.raises(ServiceError, match="own referral set"):
+        referral_sets.correct_parent(
+            admin, child.id, root_initial_id(child), reason="Cycle validation test"
+        )
+    db.session.rollback()
+    referral_sets.correct_parent(
+        admin, child.id, root_initial_id(other), reason="Approved cross-workspace correction"
+    )
+    db.session.commit()
+    membership = db.session.scalar(select(ReferralMembership).where(
+        ReferralMembership.user_id == child.id))
+    assert membership.tenant_id == other.tenant_id
+    assert membership.member_tenant_id == child.tenant_id
 
 
 def test_duplicate_retry_and_shared_wallet_eligibility(app):

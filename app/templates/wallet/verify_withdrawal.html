@@ -1,0 +1,30 @@
+{% extends "layouts/app.html" %}
+{% from "components/ui.html" import field %}
+
+{% block title %}Confirm withdrawal · Hopesscale{% endblock %}
+{% block meta_description %}Confirm your withdrawal with a one-time email code.{% endblock %}
+
+{% block app_content %}
+<div class="shell">
+  <div class="page-head"><div class="page-head-copy"><span class="eyebrow">Wallet / Withdrawal security</span><h1>Confirm your withdrawal.</h1><p>A fresh email code is required for this exact payout request. Funds remain available until confirmation succeeds.</p></div></div>
+  <section class="panel">
+    <dl class="detail-list">
+      <div><dt>Withdrawal type</dt><dd>{{ "Spot bonus" if intent.bucket == "spot" else "Scheduled returns and commissions" }}</dd></div>
+      <div><dt>Gross amount</dt><dd>{{ intent.amount_cents|money }}</dd></div>
+      <div><dt>Service fee</dt><dd>{{ intent.fee_cents|money }}</dd></div>
+      <div><dt>Member receives</dt><dd>{{ intent.net_cents|money }}</dd></div>
+      <div><dt>Approved destination</dt><dd>{{ intent.network|title }} · <code>{{ intent.destination|mask_address }}</code></dd></div>
+    </dl>
+    <form class="auth-form" method="post" action="{{ url_for('wallet.verify_withdrawal') }}" novalidate>
+      {{ form.hidden_tag() }}
+      {{ field(form.code, label="Six-digit email code", autocomplete="one-time-code", inputmode="numeric") }}
+      <button class="button button-primary button-full" type="submit">Verify and request withdrawal</button>
+    </form>
+    <form method="post" action="{{ url_for('wallet.resend_withdrawal_otp') }}" class="auth-switch">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="text-link" type="submit">Send another code</button>
+    </form>
+    <p class="form-hint"><a href="{{ url_for('wallet.index') }}">Cancel and return to your wallet</a></p>
+  </section>
+</div>
+{% endblock %}

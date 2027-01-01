@@ -1,6 +1,7 @@
 """Member profile requests are reviewed without replacing account identities."""
 
 from sqlalchemy import func, select
+import pytest
 
 from app.extensions import db
 from app.models import ProfileChangeRequest, Transaction, User, Wallet
@@ -152,6 +153,46 @@ def test_only_one_pending_request_and_duplicate_values_are_rejected(app):
             raise AssertionError("Conflicting profile request was accepted")
 
 
+@pytest.mark.parametrize("field_name", ["email", "mobile_number"])
+def test_approval_rechecks_email_and_mobile_uniqueness(app, field_name):
+    member = make_user(email="profile-approval-member@example.com")
+    member.mobile_number = "+919876543230"
+    other = make_user(email="profile-approval-other@example.com")
+    other.mobile_number = "+919876543231"
+    admin = _admin_in_member_tenant(member, "profile-approval-admin@example.com")
+    db.session.commit()
+    user_id, other_id = member.id, other.id
+    original = (member.full_name, member.email, member.mobile_number)
+    item = submit_profile_change_request(
+        user=member,
+        full_name="Requested Profile",
+        email="profile-approval-new@example.com",
+        mobile_number="+919876543232",
+    )
+
+    # A different account claims each requested value after submission but
+    # before administrator approval. Approval must reject the stale request.
+    setattr(other, field_name, getattr(item, f"requested_{field_name}"))
+    db.session.commit()
+    try:
+        decide_profile_change_request(
+            request_id=item.id, admin=admin, decision="approved",
+        )
+    except ServiceError as exc:
+        assert "already associated" in exc.message
+    else:
+        raise AssertionError("Approval accepted email/mobile values claimed after submission")
+
+    db.session.expire_all()
+    persisted = db.session.get(User, user_id)
+    pending = db.session.get(ProfileChangeRequest, item.id)
+    assert (persisted.full_name, persisted.email, persisted.mobile_number) == original
+    assert pending.status == "pending"
+    assert getattr(db.session.get(User, other_id), field_name) == getattr(
+        item, f"requested_{field_name}"
+    )
+
+
 def test_platform_admin_can_review_member_request_across_tenants(app, client):
     member = make_user(email="profile-tenant-member@example.com")
     member.mobile_number = "+919876543220"
@@ -213,6 +254,13 @@ def test_platform_admin_request_page_shows_member_from_another_tenant(app):
     assert response.status_code == 200
     assert b"visible-request@example.com" in response.data
     assert str(item.id).encode() in response.data
+
+
+def test_member_cannot_open_global_administrator_review_pages(app, client):
+    member = make_user(email="profile-no-admin-access@example.com")
+    assert login(client, member.email).status_code == 302
+    assert client.get("/admin/profile-requests").status_code == 403
+    assert client.get("/admin/withdrawal-address-changes").status_code == 403
 
 
 def test_decided_request_cannot_be_decided_again(app):

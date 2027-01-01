@@ -65,7 +65,7 @@ def begin_address_verification(
         raise ServiceError("You already have an address change request awaiting administrator review.")
     context = _context(operation, network, address)
     try:
-        challenge = issue_challenge(user, "withdrawal", context=context)
+        challenge = issue_challenge(user, "withdrawal", context=context, context_kind="withdrawal_address")
     except OTPError as exc:
         raise ServiceError(str(exc)) from exc
     return challenge, context

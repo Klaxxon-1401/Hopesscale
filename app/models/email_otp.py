@@ -15,11 +15,12 @@ class EmailOTPChallenge(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "email_otp_challenges"
     __table_args__ = (
         CheckConstraint("purpose IN ('registration', 'login', 'withdrawal')", name="email_otp_purpose"),
+        CheckConstraint("context_kind IN ('registration', 'login', 'withdrawal_address', 'withdrawal_request', 'legacy')", name="email_otp_context_kind"),
         CheckConstraint("attempt_count >= 0 AND attempt_count <= max_attempts", name="email_otp_attempts"),
         Index("ix_email_otp_user_purpose_created", "tenant_id", "user_id", "purpose", "created_at"),
         Index(
             "uq_email_otp_one_active_purpose",
-            "tenant_id", "user_id", "purpose",
+            "tenant_id", "user_id", "purpose", "context_kind",
             unique=True,
             sqlite_where=text("consumed_at IS NULL AND invalidated_at IS NULL"),
             postgresql_where=text("consumed_at IS NULL AND invalidated_at IS NULL"),
@@ -33,6 +34,9 @@ class EmailOTPChallenge(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Separates withdrawal-address verification from withdrawal authorization.
+    context_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="login")
+    context_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     code_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

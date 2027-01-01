@@ -105,7 +105,7 @@ def test_member_can_select_only_owned_set_and_sees_reduced_member_details(app, c
     assert client.get(f"/referrals?set_id={uuid4()}").status_code == 404
 
 
-def test_admin_tree_is_tenant_scoped_and_shows_full_member_details(app):
+def test_admin_tree_is_global_and_shows_full_member_details(app):
     owner = make_user(email="tree-admin-owner@example.test")
     admin = admin_for(owner)
     child = invited(owner.referral_code)
@@ -123,7 +123,9 @@ def test_admin_tree_is_tenant_scoped_and_shows_full_member_details(app):
     assert b"Referral-set" in page.data or b"Referral sets" in page.data
     assert b"Parent corrections" in page.data
     assert b"Pending deposit attribution" in page.data
-    assert client.get(f"/admin/referral-sets?set_id={other_set.id}").status_code == 404
+    other_page = client.get(f"/admin/referral-sets?set_id={other_set.id}")
+    assert other_page.status_code == 200
+    assert other_owner.full_name.encode() in other_page.data
 
 
 def test_non_admin_cannot_open_administrator_referral_tree(app, client):
@@ -146,7 +148,7 @@ def test_parent_correction_moves_node_in_future_tree_view(app):
     admin = admin_for(root)
     parent = invited(root.referral_code)
     child = invited(root.referral_code)
-    referral_sets.correct_parent(admin, child.id, _initial(parent).id)
+    referral_sets.correct_parent(admin, child.id, _initial(parent).id, reason="Tree parent correction test")
     db.session.commit()
 
     tree = referral_sets.set_tree(root, _initial(root))
@@ -166,6 +168,7 @@ def test_tree_cycle_guard_and_direct_count_for_wide_branch(app):
     db.session.add(ReferralMembership(
         tenant_id=chain_root.tenant_id,
         user_id=chain_root.id,
+        member_tenant_id=chain_root.tenant_id,
         level_set_id=_initial(second).id,
         code_used=second.referral_code,
         active=True,

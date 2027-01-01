@@ -36,7 +36,8 @@ def index():
         ReferralLevelSet, ReferralLevelSet.owner_id == User.id
     ).join(ReferralMembership, ReferralMembership.level_set_id == ReferralLevelSet.id).where(
         ReferralMembership.user_id == g.user.id,
-        ReferralMembership.tenant_id == g.user.tenant_id, ReferralMembership.active.is_(True)))
+        ReferralMembership.member_tenant_id == g.user.tenant_id,
+        ReferralMembership.active.is_(True)))
     invite_link = url_for("public.referral_link", referral_id=g.user.referral_code, _external=True)
     set_summaries = {item.id: referral_sets.set_summary(g.user, item) for item in sets}
     tree = referral_sets.set_tree(g.user, selected_set) if selected_set else None

@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -128,25 +129,35 @@ class DepositReferralCommission(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("level >= 1 AND level <= 5", name="deposit_commission_level_range"),
         CheckConstraint("rate_bps >= 0 AND rate_bps <= 10000", name="deposit_commission_rate_range"),
         CheckConstraint("amount_cents >= 0", name="deposit_commission_amount_nonnegative"),
+        ForeignKeyConstraint(["deposit_id", "tenant_id"], ["transactions.id", "transactions.tenant_id"],
+                             name="fk_deposit_commission_source_tenant", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["source_user_id", "tenant_id"], ["users.id", "users.tenant_id"],
+                             name="fk_deposit_commission_source_user_tenant", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["beneficiary_id"], ["users.id"],
+                             name="fk_deposit_commission_beneficiary", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["beneficiary_id", "beneficiary_tenant_id"], ["users.id", "users.tenant_id"],
+                             name="fk_deposit_commission_beneficiary_tenant", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["transaction_id"], ["transactions.id"],
+                             name="fk_deposit_commission_transaction", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["transaction_id", "beneficiary_tenant_id"], ["transactions.id", "transactions.tenant_id"],
+                             name="fk_deposit_commission_transaction_tenant", ondelete="RESTRICT"),
         UniqueConstraint("deposit_id", "beneficiary_id", name="uq_deposit_commission_beneficiary"),
         Index("ix_deposit_commissions_tenant_beneficiary", "tenant_id", "beneficiary_id"),
         Index("ix_deposit_commissions_tenant_source", "tenant_id", "source_user_id"),
+        Index("ix_deposit_commission_beneficiary_tenant", "beneficiary_tenant_id"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    beneficiary_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
-    )
-    source_user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
-    )
+    beneficiary_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    beneficiary_tenant_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    source_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     deposit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("transactions.id", ondelete="RESTRICT"), nullable=False
+        Uuid(as_uuid=True), nullable=False
     )
     transaction_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("transactions.id", ondelete="RESTRICT"), nullable=False, unique=True
+        Uuid(as_uuid=True), nullable=False, unique=True
     )
     level: Mapped[int] = mapped_column(Integer, nullable=False)
     rate_bps: Mapped[int] = mapped_column(Integer, nullable=False)

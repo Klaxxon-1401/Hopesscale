@@ -33,6 +33,10 @@ def pytest_addoption(parser):
         "--postgres-phase2g-database", action="store_true", default=False,
         help="Use the pre-initialized local Phase 2G test database.",
     )
+    parser.addoption(
+        "--postgres-phaseb-database", action="store_true", default=False,
+        help="Use only the explicitly authorized local Phase B validation database.",
+    )
 
     parser.addoption(
         "--postgres-referral-schema", action="store_true", default=False,

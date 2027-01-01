@@ -80,7 +80,13 @@ def test_member_to_admin_withdrawal(app, client, monkeypatch, bucket, decision):
     endpoint = "/wallet/withdraw/spot" if bucket == "spot" else "/wallet/withdraw"
     form = {prefix + "amount": f"{gross / 100:.2f}", prefix + "acknowledge": "y",
             prefix + "network": "tron", prefix + "destination_address": "T" + "z" * 33}
-    assert client.post(endpoint, data=form).status_code == 302
+    response = client.post(endpoint, data=form)
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/wallet/withdraw/verify")
+    response = client.post("/wallet/withdraw/verify", data={
+        "code": app.extensions["email_otp_test_outbox"][member.email],
+    })
+    assert response.status_code == 302
     withdrawal = db.session.scalar(select(Transaction).where(
         Transaction.user_id == member_id, Transaction.kind == "withdrawal"))
     withdrawal_id = withdrawal.id

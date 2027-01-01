@@ -112,6 +112,11 @@ def test_spot_form_submits_outside_scheduled_window(app, client, monkeypatch):
         "spot-destination_address": "T" + "z" * 33, "spot-acknowledge": "y",
     })
     assert response.status_code == 302
+    assert response.headers["Location"].endswith("/wallet/withdraw/verify")
+    response = client.post("/wallet/withdraw/verify", data={
+        "code": app.extensions["email_otp_test_outbox"][user.email],
+    })
+    assert response.status_code == 302
     assert wallet_totals(user)["pending_cents"] == 1_000
     pending = db.session.scalar(select(Transaction).where(
         Transaction.user_id == user.id, Transaction.kind == "withdrawal",

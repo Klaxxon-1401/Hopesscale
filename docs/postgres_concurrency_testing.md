@@ -28,6 +28,21 @@ With the dedicated database confirmed empty, run the PostgreSQL suite with
 .\.venv\Scripts\python.exe -m pytest -q -s --run-postgres-concurrency tests/postgres
 ```
 
+For the separately authorized, pre-initialized Phase B validation database,
+select it explicitly with `--postgres-phaseb-database`:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q -s `
+  --run-postgres-concurrency --postgres-phaseb-database tests/postgres
+```
+
+That option selects only
+`127.0.0.1:5432/hopesscale_phaseb_validation_test`. The fixture verifies the
+server version, exact database, existing schema objects and model columns,
+types, nullability and primary keys. It refuses an empty or incompatible
+schema and never falls back to another database. Do not combine it with other
+database-selection options.
+
 For a previously verified synthetic run, add `--reuse-postgres-concurrency`
 to the command above.
 

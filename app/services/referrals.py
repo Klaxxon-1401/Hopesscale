@@ -16,6 +16,7 @@ from ..models import (
     DepositReferralCommission,
     Referral,
     ReferralCommission,
+    ReferralLevelSet,
     Transaction,
     User,
 )
@@ -104,18 +105,30 @@ def pay_commissions_for_deposit(investor: User, deposit: Transaction) -> list[De
         level = int(row["level"])
         beneficiary = db.session.get(User, uid)
         if (uid in seen or uid == investor.id or not 1 <= level <= 5 or not beneficiary
-                or beneficiary.tenant_id != investor.tenant_id):
+                or (row.get("beneficiary_tenant_id") and
+                    uuid.UUID(row["beneficiary_tenant_id"]) != beneficiary.tenant_id)):
             raise ServiceError("Invalid referral attribution requires review.")
         seen.add(uid)
         rate = REFERRAL_RATES_BY_TIER.get(beneficiary.tier_code, REFERRAL_RATES_BPS)[level - 1]
         amount = basis_points(locked.amount_cents, rate)
         if amount > 0:
-            planned.append((uid, uuid.UUID(row["set_id"]), level, rate, amount))
+            set_id = uuid.UUID(row["set_id"])
+            set_tenant_id = uuid.UUID(row["set_tenant_id"]) if row.get("set_tenant_id") else db.session.scalar(
+                select(ReferralLevelSet.tenant_id).where(ReferralLevelSet.id == set_id)
+            )
+            if set_tenant_id is None:
+                raise ServiceError("Referral set attribution requires administrator review.")
+            planned.append((uid, beneficiary.tenant_id, set_id, set_tenant_id, level, rate, amount))
     # Lock wallets in a deterministic order within the approval transaction.
-    wallets = {uid: ledger.get_wallet_for_update(user_id=uid, tenant_id=investor.tenant_id)
-               for uid in sorted(seen, key=str)}
+    beneficiary_tenants = {
+        uid: db.session.get(User, uid).tenant_id for uid in seen
+    }
+    wallets = {
+        uid: ledger.get_wallet_for_update(user_id=uid, tenant_id=beneficiary_tenants[uid])
+        for uid in sorted(seen, key=str)
+    }
     records = []
-    for uid, set_id, level, rate, amount in planned:
+    for uid, beneficiary_tenant_id, set_id, set_tenant_id, level, rate, amount in planned:
         tx = ledger.credit(wallet=wallets[uid], amount_cents=amount, kind="referral",
             description=f"Level {level} commission from {investor.private_name}'s verified deposit",
             details={"level": level, "rate_bps": rate, "source_user_id": str(investor.id),
@@ -123,11 +136,13 @@ def pay_commissions_for_deposit(investor: User, deposit: Transaction) -> list[De
                      "deposit_amount_cents": locked.amount_cents},
             idempotency_key=f"referral:deposit:{locked.id}:{uid}")
         record = DepositReferralCommission(tenant_id=investor.tenant_id, beneficiary_id=uid,
+            beneficiary_tenant_id=beneficiary_tenant_id,
             source_user_id=investor.id, deposit_id=locked.id, transaction_id=tx.id,
             level=level, rate_bps=rate, amount_cents=amount)
         db.session.add(record)
         db.session.add(ReferralAward(tenant_id=investor.tenant_id, deposit_id=locked.id,
-            beneficiary_id=uid, level_set_id=set_id, transaction_id=tx.id,
+            beneficiary_id=uid, beneficiary_tenant_id=beneficiary_tenant_id,
+            level_set_id=set_id, level_set_tenant_id=set_tenant_id, transaction_id=tx.id,
             level=level, rate_bps=rate, amount_cents=amount))
         records.append(record)
     db.session.flush()
@@ -148,7 +163,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
         user_rows = db.session.scalars(
             select(User).where(
                 User.id.in_(member_ids),
-                User.tenant_id == user.tenant_id,
             )
         ).all()
         users = {row.id: row for row in user_rows}
@@ -156,7 +170,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
         portfolio_rows = db.session.execute(
             select(Investment.user_id, func.coalesce(func.sum(Investment.principal_cents), 0))
             .where(
-                Investment.tenant_id == user.tenant_id,
                 Investment.user_id.in_(member_ids),
                 Investment.status.in_(("active", "matured")),
             )
@@ -170,7 +183,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
                 func.coalesce(func.sum(ReferralCommission.amount_cents), 0),
             )
             .where(
-                ReferralCommission.tenant_id == user.tenant_id,
                 ReferralCommission.beneficiary_id == user.id,
                 ReferralCommission.source_user_id.in_(member_ids),
             )
@@ -182,7 +194,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
                 func.coalesce(func.sum(DepositReferralCommission.amount_cents), 0),
             )
             .where(
-                DepositReferralCommission.tenant_id == user.tenant_id,
                 DepositReferralCommission.beneficiary_id == user.id,
                 DepositReferralCommission.source_user_id.in_(member_ids),
             )
@@ -214,7 +225,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
             func.coalesce(func.sum(ReferralCommission.amount_cents), 0),
         )
         .where(
-            ReferralCommission.tenant_id == user.tenant_id,
             ReferralCommission.beneficiary_id == user.id,
         )
         .group_by(ReferralCommission.level)
@@ -225,7 +235,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
             func.coalesce(func.sum(DepositReferralCommission.amount_cents), 0),
         )
         .where(
-            DepositReferralCommission.tenant_id == user.tenant_id,
             DepositReferralCommission.beneficiary_id == user.id,
         )
         .group_by(DepositReferralCommission.level)
@@ -264,13 +273,11 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
 
     from ..models import ReferralAward
     awarded_transaction_ids = set(db.session.scalars(select(ReferralAward.transaction_id).where(
-        ReferralAward.tenant_id == user.tenant_id,
         ReferralAward.beneficiary_id == user.id,
     )).all())
     historical_by_transaction = {}
     for transaction_id, cents in db.session.execute(
         select(ReferralCommission.transaction_id, ReferralCommission.amount_cents).where(
-            ReferralCommission.tenant_id == user.tenant_id,
             ReferralCommission.beneficiary_id == user.id,
         )
     ).all():
@@ -278,7 +285,6 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
             historical_by_transaction[transaction_id] = int(cents)
     for transaction_id, cents in db.session.execute(
         select(DepositReferralCommission.transaction_id, DepositReferralCommission.amount_cents).where(
-            DepositReferralCommission.tenant_id == user.tenant_id,
             DepositReferralCommission.beneficiary_id == user.id,
         )
     ).all():
@@ -300,13 +306,11 @@ def get_referral_overview(user: User, *, max_levels: int = 5) -> ReferralOvervie
 def total_referral_earnings(user: User) -> int:
     investment_total = db.session.scalar(
         select(func.coalesce(func.sum(ReferralCommission.amount_cents), 0)).where(
-            ReferralCommission.tenant_id == user.tenant_id,
             ReferralCommission.beneficiary_id == user.id,
         )
     )
     deposit_total = db.session.scalar(
         select(func.coalesce(func.sum(DepositReferralCommission.amount_cents), 0)).where(
-            DepositReferralCommission.tenant_id == user.tenant_id,
             DepositReferralCommission.beneficiary_id == user.id,
         )
     )

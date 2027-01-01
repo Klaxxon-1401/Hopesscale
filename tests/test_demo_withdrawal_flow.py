@@ -65,6 +65,11 @@ def test_member_can_withdraw_any_available_earnings_on_10th_or_25th(
         "acknowledge": "y",
     })
     assert response.status_code == 302
+    assert response.headers["Location"].endswith("/wallet/withdraw/verify")
+    response = client.post("/wallet/withdraw/verify", data={
+        "code": app.extensions["email_otp_test_outbox"][member.email],
+    })
+    assert response.status_code == 302
 
     withdrawal = db.session.scalar(select(Transaction).where(
         Transaction.user_id == member.id,

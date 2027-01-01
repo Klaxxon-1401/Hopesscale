@@ -559,7 +559,8 @@ def ensure_demo_accounts(*, preserve_admin: bool = False) -> dict[str, list[str]
                     if initial is None:
                         raise ServiceError("Demo referrer's initial set requires review.")
                     db.session.add(ReferralMembership(tenant_id=tenant.id, user_id=user.id,
-                        level_set_id=initial.id, code_used=referrer.referral_code, active=True))
+                        member_tenant_id=user.tenant_id, level_set_id=initial.id,
+                        code_used=referrer.referral_code, active=True))
                 db.session.add(
                     Referral(
                         tenant_id=tenant.id,

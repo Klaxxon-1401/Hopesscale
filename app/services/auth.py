@@ -158,7 +158,8 @@ def register_user(
     if referrer is not None:
         from ..models import ReferralMembership
         db.session.add(ReferralMembership(tenant_id=tenant.id, user_id=user.id,
-            level_set_id=referral_set.id, code_used=normalized_code, active=True))
+            member_tenant_id=user.tenant_id, level_set_id=referral_set.id,
+            code_used=normalized_code, active=True))
         db.session.add(
             Referral(
                 tenant_id=tenant.id,

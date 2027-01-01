@@ -45,13 +45,15 @@ def pg_app(request):
         pytest.skip("Pass --run-postgres-concurrency to use the isolated database.")
 
     phase2g = request.config.getoption("--postgres-phase2g-database")
+    phaseb = request.config.getoption("--postgres-phaseb-database")
     settlement = request.config.getoption("--postgres-settlement-database")
     referral_schema = request.config.getoption("--postgres-referral-schema")
+    if sum((phase2g, phaseb, settlement)) > 1:
+        pytest.fail("Select only one PostgreSQL test database.", pytrace=False)
     if referral_schema and not phase2g:
         pytest.fail("Referral schema opt-in requires the Phase 2G target.", pytrace=False)
-    if phase2g and settlement:
-        pytest.fail("Select only one PostgreSQL test database.", pytrace=False)
-    database = ("hopesscale_phase2g_test" if phase2g else
+    database = ("hopesscale_phaseb_validation_test" if phaseb else
+                "hopesscale_phase2g_test" if phase2g else
                 "hopesscale_settlement_test" if settlement else "hopesscale_concurrency_test")
     password = _local_password()
     url = URL.create(
@@ -93,7 +95,7 @@ def pg_app(request):
                     "AND c.relkind IN ('r','p','f','v','m','S')"
                 )).all()
                 if objects:
-                    if not (phase2g or request.config.getoption("--reuse-postgres-concurrency")):
+                    if not (phase2g or phaseb or request.config.getoption("--reuse-postgres-concurrency")):
                         pytest.fail(
                             "Test database is not empty. Explicit schema reuse is required.",
                             pytrace=False,
@@ -130,8 +132,8 @@ def pg_app(request):
                         db.metadata.create_all(bind=guard, tables=[db.metadata.tables[n] for n in new_tables],
                                                checkfirst=False)
                 else:
-                    if phase2g:
-                        pytest.fail("Phase 2G schema is missing; refusing initialization.", pytrace=False)
+                    if phase2g or phaseb:
+                        pytest.fail("The explicitly selected pre-initialized schema is missing; refusing initialization.", pytrace=False)
                     db.metadata.create_all(bind=guard, checkfirst=False)
                 guard.commit()
                 yield application

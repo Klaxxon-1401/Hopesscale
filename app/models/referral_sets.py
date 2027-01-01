@@ -19,8 +19,8 @@ class ReferralLevelSet(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("id", "tenant_id", name="uq_ref_set_id_tenant"),
         ForeignKeyConstraint(["owner_id", "tenant_id"], ["users.id", "users.tenant_id"],
                              name="fk_ref_set_owner_tenant", ondelete="RESTRICT"),
-        ForeignKeyConstraint(["reviewed_by_id", "tenant_id"], ["users.id", "users.tenant_id"],
-                             name="fk_ref_set_reviewer_tenant", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["reviewed_by_id"], ["users.id"],
+                             name="fk_ref_set_reviewer", ondelete="RESTRICT"),
         CheckConstraint("status IN ('pending','approved','rejected','suspended')", name="ref_set_status"),
         CheckConstraint("status NOT IN ('approved','suspended') OR (code IS NOT NULL AND approved_at IS NOT NULL)",
                         name="ref_set_approved_code"),
@@ -43,12 +43,14 @@ class ReferralMembership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKeyConstraint(["level_set_id", "tenant_id"],
                              ["referral_level_sets.id", "referral_level_sets.tenant_id"],
                              name="fk_ref_member_set_tenant", ondelete="RESTRICT"),
-        ForeignKeyConstraint(["user_id", "tenant_id"], ["users.id", "users.tenant_id"],
+        ForeignKeyConstraint(["user_id", "member_tenant_id"], ["users.id", "users.tenant_id"],
                              name="fk_ref_member_user_tenant", ondelete="RESTRICT"),
         UniqueConstraint("user_id", name="uq_ref_membership_user"),
+        Index("ix_ref_membership_member_tenant", "member_tenant_id"),
     )
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    member_tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     level_set_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
     code_used: Mapped[str] = mapped_column(String(16), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -59,8 +61,8 @@ class ReferralDepositSnapshot(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         ForeignKeyConstraint(["deposit_id", "tenant_id"], ["transactions.id", "transactions.tenant_id"],
                              name="fk_ref_snapshot_deposit_tenant", ondelete="RESTRICT"),
-        ForeignKeyConstraint(["reviewed_by_id", "tenant_id"], ["users.id", "users.tenant_id"],
-                             name="fk_ref_snapshot_reviewer_tenant", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["reviewed_by_id"], ["users.id"],
+                             name="fk_ref_snapshot_reviewer", ondelete="RESTRICT"),
         CheckConstraint("state IN ('ready','review')", name="ref_snapshot_state"),
     )
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), index=True)
@@ -75,21 +77,31 @@ class ReferralAward(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         ForeignKeyConstraint(["deposit_id", "tenant_id"], ["transactions.id", "transactions.tenant_id"],
                              name="fk_ref_award_deposit_tenant", ondelete="RESTRICT"),
-        ForeignKeyConstraint(["beneficiary_id", "tenant_id"], ["users.id", "users.tenant_id"],
+        ForeignKeyConstraint(["beneficiary_id"], ["users.id"],
+                             name="fk_ref_award_beneficiary", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["beneficiary_id", "beneficiary_tenant_id"], ["users.id", "users.tenant_id"],
                              name="fk_ref_award_beneficiary_tenant", ondelete="RESTRICT"),
-        ForeignKeyConstraint(["transaction_id", "tenant_id"], ["transactions.id", "transactions.tenant_id"],
+        ForeignKeyConstraint(["transaction_id"], ["transactions.id"],
+                             name="fk_ref_award_transaction", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["transaction_id", "beneficiary_tenant_id"], ["transactions.id", "transactions.tenant_id"],
                              name="fk_ref_award_transaction_tenant", ondelete="RESTRICT"),
         UniqueConstraint("tenant_id", "deposit_id", "beneficiary_id", name="uq_ref_award_deposit_recipient"),
         CheckConstraint("level BETWEEN 1 AND 5", name="ref_award_level"),
         CheckConstraint("rate_bps BETWEEN 0 AND 10000 AND amount_cents > 0", name="ref_award_amount"),
-        ForeignKeyConstraint(["level_set_id", "tenant_id"],
+        ForeignKeyConstraint(["level_set_id"], ["referral_level_sets.id"],
+                             name="fk_ref_award_set", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["level_set_id", "level_set_tenant_id"],
                              ["referral_level_sets.id", "referral_level_sets.tenant_id"],
                              name="fk_ref_award_set_tenant", ondelete="RESTRICT"),
+        Index("ix_ref_award_beneficiary_tenant", "beneficiary_tenant_id"),
+        Index("ix_ref_award_set_tenant", "level_set_tenant_id"),
     )
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), index=True)
     deposit_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     beneficiary_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    beneficiary_tenant_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     level_set_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    level_set_tenant_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     transaction_id: Mapped[uuid.UUID] = mapped_column(Uuid, unique=True, nullable=False)
     level: Mapped[int] = mapped_column(Integer, nullable=False)
     rate_bps: Mapped[int] = mapped_column(Integer, nullable=False)

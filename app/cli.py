@@ -11,6 +11,7 @@ import click
 from flask import current_app
 from flask.cli import with_appcontext
 from sqlalchemy import delete, inspect, select, text
+from sqlalchemy.schema import CreateTable
 
 from .extensions import db
 from .config import BASE_DIR
@@ -73,8 +74,30 @@ def _apply_email_otp_schema(connection) -> None:
         EmailOTPChallenge.__table__.create(connection, checkfirst=False)
         return
 
-    required = {
+    base_required = {
         "id", "tenant_id", "user_id", "purpose", "code_digest", "issued_at", "expires_at",
+        "attempt_count", "max_attempts", "consumed_at", "invalidated_at", "created_at", "updated_at",
+    }
+    before = {column["name"] for column in inspector.get_columns("email_otp_challenges")}
+    if not base_required.issubset(before):
+        raise click.ClickException("The existing email_otp_challenges schema is incomplete or incompatible.")
+
+    otp_columns = {column["name"]: column for column in inspector.get_columns("email_otp_challenges")}
+    for name, sql_type in (("context_kind", "VARCHAR(32)"), ("context_digest", "VARCHAR(64)")):
+        if name not in otp_columns:
+            # Existing OTP rows are retained but made unusable for new context-bound flows.
+            default = " NOT NULL DEFAULT 'legacy'" if name == "context_kind" else ""
+            connection.exec_driver_sql(f"ALTER TABLE email_otp_challenges ADD COLUMN {name} {sql_type}{default}")
+        elif sql_type not in str(otp_columns[name]["type"]).upper():
+            raise click.ClickException(f"The existing email_otp_challenges.{name} column is incompatible.")
+
+    inspector = inspect(connection)
+    otp_columns = {column["name"]: column for column in inspector.get_columns("email_otp_challenges")}
+    if otp_columns["context_kind"]["nullable"]:
+        raise click.ClickException("The existing email_otp_challenges.context_kind column must be non-null.")
+
+    required = {
+        "id", "tenant_id", "user_id", "purpose", "context_kind", "context_digest", "code_digest", "issued_at", "expires_at",
         "attempt_count", "max_attempts", "consumed_at", "invalidated_at", "created_at", "updated_at",
     }
     existing = {column["name"] for column in inspector.get_columns("email_otp_challenges")}
@@ -97,13 +120,22 @@ def _apply_email_otp_schema(connection) -> None:
         or normal_index is None
         or normal_index.get("column_names") != ["tenant_id", "user_id", "purpose", "created_at"]
         or active_index is None
-        or active_index.get("column_names") != ["tenant_id", "user_id", "purpose"]
+          or active_index.get("column_names") not in (
+              ["tenant_id", "user_id", "purpose"],
+              ["tenant_id", "user_id", "purpose", "context_kind"],
+          )
         or not active_index.get("unique")
         or actual_fks != expected_fks
         or not any("registration" in str(check.get("sqltext", "")) for check in checks)
-        or not any("attempt_count" in str(check.get("sqltext", "")) for check in checks)
+          or not any("attempt_count" in str(check.get("sqltext", "")) for check in checks)
     ):
         raise click.ClickException("The existing email_otp_challenges schema is incomplete or incompatible.")
+    connection.exec_driver_sql("DROP INDEX IF EXISTS uq_email_otp_one_active_purpose")
+    connection.exec_driver_sql(
+        "CREATE UNIQUE INDEX uq_email_otp_one_active_purpose "
+        "ON email_otp_challenges (tenant_id, user_id, purpose, context_kind) "
+        "WHERE consumed_at IS NULL AND invalidated_at IS NULL"
+    )
 
 
 @click.command("migrate-email-otp")
@@ -273,6 +305,7 @@ def _apply_referral_sets_sqlite_schema(connection) -> dict[str, int]:
             continue
         connection.execute(member_table.insert().values(
             id=uuid4(), tenant_id=edge["tenant_id"], user_id=edge["referred_user_id"],
+            member_tenant_id=users[edge["referred_user_id"]]["tenant_id"],
             level_set_id=set_id, code_used=edge["code_used"], active=edge["status"] == "active",
             created_at=edge["created_at"], updated_at=edge["updated_at"],
         ))
@@ -335,6 +368,196 @@ def migrate_referral_sets_sqlite_command(confirm: str) -> None:
         f"memberships: {result['memberships']}; pending deposits held for review: "
         f"{result['pending_deposit_reviews']}. Backup: {backup.name}"
     )
+
+
+def _migrate_referral_cross_workspace_sqlite(connection) -> dict[str, int]:
+    """Atomically rebuild referral tables for separated set/member tenants.
+
+    Only referral metadata tables are rebuilt. Existing financial transaction
+    and commission amounts are copied byte-for-byte; historical commission
+    tenant metadata remains NULL when it was not recorded before this upgrade.
+    """
+    tables = (
+        ReferralLevelSet.__table__, ReferralMembership.__table__,
+        ReferralDepositSnapshot.__table__, ReferralAward.__table__,
+        DepositReferralCommission.__table__,
+    )
+    names = {table.name for table in tables}
+    inspector = inspect(connection)
+    if not names.issubset(set(inspector.get_table_names())):
+        raise click.ClickException("Required referral tables are missing; manual review required.")
+
+    new_fields = {
+        "referral_memberships": {"member_tenant_id"},
+        "referral_awards": {"beneficiary_tenant_id", "level_set_tenant_id"},
+        "deposit_referral_commissions": {"beneficiary_tenant_id"},
+    }
+    present_new = {
+        table_name: new_fields.get(table_name, set()).intersection(
+            {column["name"] for column in inspector.get_columns(table_name)}
+        )
+        for table_name in names
+    }
+    if any(present_new[name] for name in present_new) and any(
+        present_new[name] != new_fields.get(name, set()) for name in present_new
+    ):
+        raise click.ClickException("Partial cross-workspace referral schema found; manual review required.")
+    if all(present_new[name] == new_fields.get(name, set()) for name in present_new):
+        # A completed schema must include every model column and FK. Never treat
+        # a few matching columns as proof that an interrupted/manual schema is safe.
+        for table in tables:
+            current = inspect(connection)
+            actual_columns = {item["name"] for item in current.get_columns(table.name)}
+            expected_columns = {column.name for column in table.columns}
+            if actual_columns != expected_columns:
+                raise click.ClickException(f"Existing {table.name} is incompatible; manual review required.")
+            expected_fks = {
+                (tuple(column.name for column in constraint.columns),
+                 list(constraint.elements)[0].column.table.name,
+                 tuple(element.column.name for element in constraint.elements))
+                for constraint in table.foreign_key_constraints
+            }
+            actual_fks = {
+                (tuple(item["constrained_columns"]), item["referred_table"],
+                 tuple(item["referred_columns"]))
+                for item in current.get_foreign_keys(table.name)
+            }
+            if not expected_fks.issubset(actual_fks):
+                raise click.ClickException(f"Existing {table.name} foreign keys are incomplete.")
+        violations = connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+        if violations:
+            raise click.ClickException("Existing referral foreign-key data is inconsistent; manual review required.")
+        invalid_members = connection.exec_driver_sql("""
+            SELECT count(*) FROM referral_memberships m
+            LEFT JOIN users u ON u.id=m.user_id
+            LEFT JOIN referral_level_sets s ON s.id=m.level_set_id
+            WHERE u.id IS NULL OR s.id IS NULL OR u.tenant_id<>m.member_tenant_id
+               OR s.tenant_id<>m.tenant_id
+        """).scalar_one()
+        if invalid_members:
+            raise click.ClickException("Existing referral membership tenant metadata is inconsistent.")
+        return {"tables_rebuilt": 0}
+
+    token = "__phaseb_cross_workspace"
+    staging = {table.name: f"{table.name}{token}" for table in tables}
+    old = {table.name: f"{table.name}{token}_old" for table in tables}
+    current_names = set(inspect(connection).get_table_names())
+    if current_names.intersection(set(staging.values()) | set(old.values())):
+        raise click.ClickException("Referral migration staging table exists; manual review required.")
+
+    prior_index_sql = {
+        table.name: [row[0] for row in connection.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+            (table.name,),
+        ).all()]
+        for table in tables
+    }
+
+    # Refuse data that cannot be carried into the target model exactly.
+    for table in tables:
+        actual_columns = {item["name"] for item in inspect(connection).get_columns(table.name)}
+        expected_old = {column.name for column in table.columns} - new_fields.get(table.name, set())
+        if actual_columns != expected_old:
+            raise click.ClickException(f"Existing {table.name} columns differ from the supported prior schema.")
+    broken_members = connection.exec_driver_sql("""
+        SELECT count(*) FROM referral_memberships m
+        LEFT JOIN users u ON u.id=m.user_id
+        LEFT JOIN referral_level_sets s ON s.id=m.level_set_id
+        WHERE u.id IS NULL OR s.id IS NULL OR s.tenant_id<>m.tenant_id
+           OR u.tenant_id<>m.tenant_id
+    """).scalar_one()
+    if broken_members:
+        raise click.ClickException("Existing referral memberships are inconsistent; manual review required.")
+
+    # Build all new tables and copy rows before swapping any names. The caller
+    # holds one BEGIN IMMEDIATE transaction with FK enforcement disabled only
+    # for the rebuild; PRAGMA foreign_key_check runs before commit.
+    for table in tables:
+        ddl = str(CreateTable(table).compile(dialect=connection.dialect))
+        ddl = ddl.replace(f"CREATE TABLE {table.name}", f"CREATE TABLE {staging[table.name]}", 1)
+        if ddl == str(CreateTable(table).compile(dialect=connection.dialect)):
+            raise click.ClickException(f"Could not prepare the {table.name} schema rebuild.")
+        connection.exec_driver_sql(ddl)
+        source_columns = {item["name"] for item in inspect(connection).get_columns(table.name)}
+        target_columns = []
+        expressions = []
+        for column in table.columns:
+            if column.name == "member_tenant_id" and table.name == "referral_memberships":
+                target_columns.append(column.name)
+                expressions.append(f"(SELECT tenant_id FROM users WHERE users.id=legacy.user_id)")
+            elif column.name in source_columns:
+                target_columns.append(column.name)
+                expressions.append(f"legacy.{column.name}")
+            elif column.nullable or column.server_default is not None:
+                continue
+            else:
+                raise click.ClickException(f"Cannot preserve required {table.name}.{column.name}.")
+        columns_sql = ", ".join(target_columns)
+        values_sql = ", ".join(expressions)
+        connection.exec_driver_sql(
+            f"INSERT INTO {staging[table.name]} ({columns_sql}) "
+            f"SELECT {values_sql} FROM {table.name} AS legacy"
+        )
+
+    for table in tables:
+        connection.exec_driver_sql(f"ALTER TABLE {table.name} RENAME TO {old[table.name]}")
+    for table in tables:
+        connection.exec_driver_sql(f"ALTER TABLE {staging[table.name]} RENAME TO {table.name}")
+    for table in tables:
+        connection.exec_driver_sql(f"DROP TABLE {old[table.name]}")
+    for table in tables:
+        for index in table.indexes:
+            index.create(connection, checkfirst=True)
+        for statement in prior_index_sql[table.name]:
+            if statement.upper().startswith("CREATE UNIQUE INDEX "):
+                statement = statement.replace("CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ", 1)
+            elif statement.upper().startswith("CREATE INDEX "):
+                statement = statement.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
+            connection.exec_driver_sql(statement)
+    violations = connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+    if violations:
+        raise click.ClickException(
+            f"Foreign-key validation failed after referral rebuild ({violations[:5]}); transaction rolled back."
+        )
+    return {"tables_rebuilt": len(tables)}
+
+
+@click.command("migrate-referral-cross-workspace-sqlite")
+@click.option("--confirm", required=True, help='Must be exactly "MIGRATE".')
+@with_appcontext
+def migrate_referral_cross_workspace_sqlite_command(confirm: str) -> None:
+    """Back up and transactionally separate referral-set and member tenancy."""
+    if confirm != "MIGRATE":
+        raise click.ClickException('--confirm must exactly match "MIGRATE".')
+    if current_app.config.get("ENV_NAME") != "development":
+        raise click.ClickException("This migration is restricted to local development.")
+    url = db.engine.url
+    expected = (BASE_DIR / "instance" / "hopesscale.db").resolve()
+    if url.drivername != "sqlite" or url.database in {None, "", ":memory:"}:
+        raise click.ClickException("Refusing migration: configured database is not the approved local SQLite file.")
+    configured = Path(url.database).resolve()
+    if configured != expected or not configured.is_file():
+        raise click.ClickException("Refusing migration: target is not the approved existing local database.")
+    stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    backup = configured.with_name(f"{configured.stem}_before_referral_cross_workspace_{stamp}{configured.suffix}")
+    if backup.exists():
+        raise click.ClickException("The timestamped backup path already exists; refusing to overwrite it.")
+    with sqlite3.connect(str(configured)) as source, sqlite3.connect(str(backup)) as target:
+        source.backup(target)
+    with db.engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.exec_driver_sql("PRAGMA legacy_alter_table=ON")
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        try:
+            result = _migrate_referral_cross_workspace_sqlite(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.exec_driver_sql("PRAGMA legacy_alter_table=OFF")
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+    click.echo(f"Cross-workspace referral schema verified. Tables rebuilt: {result['tables_rebuilt']}. Backup: {backup.name}")
 
 
 def _apply_admin_service_fee_sqlite_schema(connection) -> dict[str, int]:
@@ -922,6 +1145,7 @@ def register_cli(app) -> None:
     app.cli.add_command(migrate_email_otp_command)
     app.cli.add_command(migrate_withdrawal_addresses_command)
     app.cli.add_command(migrate_referral_sets_sqlite_command)
+    app.cli.add_command(migrate_referral_cross_workspace_sqlite_command)
     app.cli.add_command(migrate_admin_service_fee_sqlite_command)
     app.cli.add_command(set_admin_password_command)
     app.cli.add_command(wipe_test_users_command)

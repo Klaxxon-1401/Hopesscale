@@ -75,6 +75,47 @@ def test_incompatible_existing_otp_table_rolls_back_added_user_columns(tmp_path)
         engine.dispose()
 
 
+def test_existing_email_otp_rows_are_preserved_and_marked_legacy(tmp_path):
+    path = tmp_path / "otp-upgrade.db"
+    _legacy_database(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE email_otp_challenges ("
+            "id CHAR(32) PRIMARY KEY, tenant_id CHAR(32) NOT NULL, user_id CHAR(32) NOT NULL, "
+            "purpose VARCHAR(20) NOT NULL, code_digest VARCHAR(64) NOT NULL, issued_at DATETIME NOT NULL, "
+            "expires_at DATETIME NOT NULL, attempt_count INTEGER NOT NULL, max_attempts INTEGER NOT NULL, "
+            "consumed_at DATETIME, invalidated_at DATETIME, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, "
+            "CONSTRAINT ck_email_otp_challenges_email_otp_purpose CHECK (purpose IN ('registration','login','withdrawal')), "
+            "CONSTRAINT ck_email_otp_challenges_email_otp_attempts CHECK (attempt_count >= 0 AND attempt_count <= max_attempts), "
+            "FOREIGN KEY(tenant_id) REFERENCES tenants(id), FOREIGN KEY(user_id) REFERENCES users(id))"
+        )
+        connection.execute("CREATE INDEX ix_email_otp_user_purpose_created ON email_otp_challenges(tenant_id,user_id,purpose,created_at)")
+        connection.execute("CREATE UNIQUE INDEX uq_email_otp_one_active_purpose ON email_otp_challenges(tenant_id,user_id,purpose) WHERE consumed_at IS NULL AND invalidated_at IS NULL")
+        connection.execute(
+            "INSERT INTO email_otp_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("c" * 32, "tenant-a", "user-a", "login", "d" * 64,
+             "2027-01-01 00:00:00", "2027-01-01 00:10:00", 0, 5, None, None,
+             "2027-01-01 00:00:00", "2027-01-01 00:00:00"),
+        )
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            _apply_email_otp_schema(connection)
+            connection.commit()
+        with sqlite3.connect(path) as connection:
+            row = connection.execute(
+                "SELECT id,context_kind,context_digest FROM email_otp_challenges"
+            ).fetchone()
+            assert row == ("c" * 32, "legacy", None)
+        active = {item["name"]: item for item in inspect(engine).get_indexes("email_otp_challenges")}[
+            "uq_email_otp_one_active_purpose"
+        ]
+        assert active["column_names"] == ["tenant_id", "user_id", "purpose", "context_kind"]
+    finally:
+        engine.dispose()
+
+
 def test_referral_schema_migration_preserves_codes_and_copies_existing_edges():
     engine = create_engine("sqlite://")
     try:

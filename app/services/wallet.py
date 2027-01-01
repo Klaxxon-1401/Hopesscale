@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+import json
 from datetime import date, datetime, timedelta, timezone
 
 from flask import current_app
@@ -11,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models import (
-    DepositReferralCommission, Investment, Transaction, User, Wallet,
+    DepositReferralCommission, EmailOTPChallenge, Investment, Transaction, User, Wallet,
     WithdrawalAddress, utcnow,
 )
 from ..constants import (
@@ -51,6 +52,55 @@ def _validate_amount(amount_cents: int, *, kind: str) -> None:
 
 def _user_wallet(user: User) -> Wallet:
     return ledger.get_wallet_for_update(user_id=user.id, tenant_id=user.tenant_id)
+
+
+def _withdrawal_intent_context(user: User, intent: dict) -> str:
+    payload = {
+        "member_id": str(user.id), "tenant_id": str(user.tenant_id),
+        "type": intent["bucket"], "amount_cents": int(intent["amount_cents"]),
+        "fee_cents": int(intent["fee_cents"]), "net_cents": int(intent["net_cents"]),
+        "network": intent["network"], "destination": intent["destination"],
+        "request_token": intent["request_token"],
+    }
+    return "withdrawal-request-v1:" + json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def preview_withdrawal_intent(*, user: User, amount_cents: int, bucket: str,
+                              request_token: str) -> dict:
+    """Validate and display a withdrawal intent without reserving or debiting funds."""
+    if bucket not in {"spot", "scheduled"}:
+        raise ServiceError("Choose a valid withdrawal type.")
+    try:
+        uuid.UUID(request_token)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ServiceError("Invalid withdrawal request token.") from exc
+    address = db.session.scalar(select(WithdrawalAddress).where(
+        WithdrawalAddress.tenant_id == user.tenant_id,
+        WithdrawalAddress.user_id == user.id,
+        WithdrawalAddress.status == "active",
+    ))
+    if address is None:
+        raise ServiceError("Register and verify a withdrawal address before requesting a withdrawal.")
+    network = validate_network(address.network)
+    destination = validate_destination_address(address.address, network)
+    if bucket == "scheduled":
+        if utc_today().day not in WITHDRAWAL_REQUEST_DAYS:
+            raise ServiceError("Withdrawal requests open only on the 10th and 25th (UTC).")
+        _validate_amount(amount_cents, kind="withdrawal")
+    elif amount_cents <= 0:
+        raise ServiceError("Withdrawal amount must be positive.")
+    earnings = eligible_earnings_summary(user)
+    if earnings["withdrawal_review_required"]:
+        raise ServiceError("A previous withdrawal requires manual review before new withdrawals can be requested.")
+    available = earnings["spot_available_cents" if bucket == "spot" else "scheduled_available_cents"]
+    if amount_cents > available:
+        raise ServiceError(f"The requested amount exceeds available earnings. Maximum withdrawal now: ${available / 100:,.2f}.")
+    fee = basis_points(amount_cents, WITHDRAWAL_FEE_BPS)
+    intent = {"bucket": bucket, "amount_cents": amount_cents, "fee_cents": fee,
+              "net_cents": amount_cents - fee, "network": network,
+              "destination": destination, "request_token": uuid.UUID(request_token).hex}
+    intent["context"] = _withdrawal_intent_context(user, intent)
+    return intent
 
 
 def _spot_bonus_bps(user: User) -> int:
@@ -377,6 +427,8 @@ def request_withdrawal(
     include_affiliate: bool = False,
     bucket: str = "scheduled",
     request_token: str | None = None,
+    authorization_challenge_id: uuid.UUID | None = None,
+    expected_intent_context: str | None = None,
 ):
     """Reserve either matured spot bonuses or scheduled return and referral earnings.
 
@@ -407,7 +459,13 @@ def request_withdrawal(
                     raise ServiceError("This request token was already used for different withdrawal details.")
                 # Preserve loaded fields while releasing this read-only transaction's lock.
                 db.session.expunge(existing)
-                db.session.rollback()
+                # A route-level confirmation has already verified and marked its
+                # challenge consumed in this transaction. Persist that one-use
+                # state even when an idempotent request returns its prior record.
+                if authorization_challenge_id is not None:
+                    db.session.commit()
+                else:
+                    db.session.rollback()
                 return existing
         address_record = db.session.scalar(
             select(WithdrawalAddress)
@@ -438,6 +496,31 @@ def request_withdrawal(
                 f"The requested amount exceeds available earnings. "
                 f"Maximum withdrawal now: ${available / 100:,.2f}."
             )
+        if authorization_challenge_id is not None:
+            from .email_otp import _context_digest
+            expected_intent = {
+                "bucket": bucket, "amount_cents": amount_cents,
+                "fee_cents": basis_points(amount_cents, WITHDRAWAL_FEE_BPS),
+                "net_cents": amount_cents - basis_points(amount_cents, WITHDRAWAL_FEE_BPS),
+                "network": network, "destination": destination_address,
+                "request_token": uuid.UUID(request_token).hex if request_token else "",
+            }
+            current_context = _withdrawal_intent_context(user, expected_intent)
+            if expected_intent_context != current_context:
+                raise ServiceError("Withdrawal details or eligibility changed. Start a new verification request.")
+            challenge = db.session.scalar(select(EmailOTPChallenge).where(
+                EmailOTPChallenge.id == authorization_challenge_id,
+                EmailOTPChallenge.user_id == user.id,
+                EmailOTPChallenge.tenant_id == user.tenant_id,
+                EmailOTPChallenge.purpose == "withdrawal",
+                EmailOTPChallenge.context_kind == "withdrawal_request",
+                EmailOTPChallenge.consumed_at.is_not(None),
+                EmailOTPChallenge.invalidated_at.is_(None),
+            ).with_for_update().execution_options(populate_existing=True))
+            if challenge is None or not __import__("hmac").compare_digest(
+                challenge.context_digest or "", _context_digest("withdrawal_request", current_context) or ""
+            ):
+                raise ServiceError("Withdrawal verification is no longer valid. Request a new code.")
         return _reserve_withdrawal(
             user=user, amount_cents=amount_cents, network=network,
             destination_address=destination_address, account_id=None, idempotency_key=key,
