@@ -113,3 +113,57 @@ def test_step69a_incompatible_withdrawal_address_schema_is_rejected_atomically(p
         assert connection.execute(text("SELECT to_regnamespace(:schema)"), {"schema": schema}).scalar_one() is None
         connection.rollback()
     engine.dispose()
+
+
+def test_application_role_grants_preserve_restricted_referral_permissions(pg_app):
+    """The grant migration must not add read/update access to audit or update awards."""
+    with pg_app.app_context():
+        engine = db.engine
+    schema = "hs_grants_" + uuid4().hex[:12]
+    role = "hs_grant_test_" + uuid4().hex[:12]
+    tables = (
+        "email_otp_challenges", "profile_change_requests", "withdrawal_addresses",
+        "withdrawal_address_change_requests", "referral_level_sets",
+        "referral_memberships", "referral_deposit_snapshots", "referral_awards",
+        "referral_audit", "deposit_referral_commissions",
+        "investment_return_settlements", "investment_return_accruals",
+    )
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN")
+        try:
+            connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+            connection.exec_driver_sql(f'CREATE ROLE "{role}" NOLOGIN')
+            connection.exec_driver_sql(f'GRANT USAGE ON SCHEMA "{schema}" TO "{role}"')
+            for table in tables:
+                connection.exec_driver_sql(f'CREATE TABLE "{schema}"."{table}" (id integer)')
+
+            # Model the verified pre-migration permissions from production.
+            connection.exec_driver_sql(
+                f'GRANT SELECT, INSERT ON TABLE "{schema}"."referral_awards" TO "{role}"'
+            )
+            connection.exec_driver_sql(
+                f'GRANT INSERT ON TABLE "{schema}"."referral_audit" TO "{role}"'
+            )
+
+            sql = (Path(__file__).parents[2] / "docs" / "sql" / "application_role_grants.sql").read_text(
+                encoding="utf-8"
+            )
+            sql = sql.replace("BEGIN;", "").replace("COMMIT;", "")
+            sql = sql.replace("public.", f'"{schema}".').replace("hopesscale", role)
+            connection.connection.driver_connection.execute(sql, prepare=False)
+
+            def allowed(table, privilege):
+                return connection.scalar(text(
+                    "SELECT has_table_privilege(:role, :table_name, :privilege)"
+                ), {"role": role, "table_name": f'"{schema}"."{table}"',
+                    "privilege": privilege})
+
+            assert allowed("referral_awards", "SELECT")
+            assert allowed("referral_awards", "INSERT")
+            assert not allowed("referral_awards", "UPDATE")
+            assert allowed("referral_audit", "INSERT")
+            assert not allowed("referral_audit", "SELECT")
+            assert not allowed("referral_audit", "UPDATE")
+        finally:
+            connection.rollback()
+    engine.dispose()

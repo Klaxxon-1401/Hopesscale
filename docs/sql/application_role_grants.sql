@@ -15,8 +15,10 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.withdrawal_address_change_requests 
 GRANT SELECT, INSERT, UPDATE ON TABLE public.referral_level_sets TO hopesscale;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.referral_memberships TO hopesscale;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.referral_deposit_snapshots TO hopesscale;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.referral_awards TO hopesscale;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.referral_audit TO hopesscale;
+-- Preserve the existing least-privilege referral permissions. Awards are read
+-- for idempotency and summaries, then inserted; audit rows are append-only.
+GRANT SELECT, INSERT ON TABLE public.referral_awards TO hopesscale;
+GRANT INSERT ON TABLE public.referral_audit TO hopesscale;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.deposit_referral_commissions TO hopesscale;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.investment_return_settlements TO hopesscale;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.investment_return_accruals TO hopesscale;
