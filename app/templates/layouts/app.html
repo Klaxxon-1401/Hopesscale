@@ -24,6 +24,9 @@
       <a href="{{ url_for('admin.users') }}" class="nav-item{% if active_page == 'admin_users' %} is-active{% endif %}" {% if active_page == 'admin_users' %}aria-current="page"{% endif %}>
         {{ icon("users", 19) }} <span>Users</span>
       </a>
+      <a href="{{ url_for('admin.referral_sets_index') }}" class="nav-item{% if active_page == 'admin_referrals' %} is-active{% endif %}" {% if active_page == 'admin_referrals' %}aria-current="page"{% endif %}>
+        {{ icon("users", 19) }} <span>Referral Management</span>
+      </a>
       <a href="{{ url_for('admin.profile_change_requests') }}" class="nav-item{% if active_page == 'admin_profile_requests' %} is-active{% endif %}" {% if active_page == 'admin_profile_requests' %}aria-current="page"{% endif %}>
         {{ icon("activity", 19) }} <span>Profile requests</span>
       </a>
@@ -48,7 +51,7 @@
         {% endif %}
       </a>
       <a href="{{ url_for('referrals.index') }}" class="nav-item{% if active_page == 'referrals' %} is-active{% endif %}" {% if active_page == 'referrals' %}aria-current="page"{% endif %}>
-        {{ icon("users", 19) }} <span>Affiliate network</span>
+        {{ icon("users", 19) }} <span>Referrals</span>
       </a>
       <a href="{{ url_for('activity.index') }}" class="nav-item{% if active_page == 'activity' %} is-active{% endif %}" {% if active_page == 'activity' %}aria-current="page"{% endif %}>
         {{ icon("activity", 19) }} <span>Activity</span>

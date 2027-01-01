@@ -96,6 +96,7 @@ def test_member_can_select_only_owned_set_and_sees_reduced_member_details(app, c
     _authenticate(client, owner)
     page = client.get(f"/referrals?set_id={extra.id}")
     assert page.status_code == 200, page.headers.get("Location")
+    assert f'value="{extra.id}" selected'.encode() in page.data
     assert b"Private Owner" in page.data
     assert child.referral_code.encode() in page.data
     assert child.email.encode() not in page.data
@@ -120,12 +121,106 @@ def test_admin_tree_is_global_and_shows_full_member_details(app):
     assert child.full_name.encode() in page.data
     assert child.referral_code.encode() in page.data
     assert b"<details" in page.data and b"<summary" in page.data
-    assert b"Referral-set" in page.data or b"Referral sets" in page.data
-    assert b"Parent corrections" in page.data
-    assert b"Pending deposit attribution" in page.data
+    assert b"Referral sets" in page.data
+    assert b"Parent Corrections" in page.data
+    assert b"Pending Deposit Attribution" in page.data
     other_page = client.get(f"/admin/referral-sets?set_id={other_set.id}")
     assert other_page.status_code == 200
     assert other_owner.full_name.encode() in other_page.data
+
+
+def test_admin_selected_set_persists_with_correct_root_downline_and_section(app):
+    first_owner = make_user(email="tree-default-owner@example.test", full_name="Default Owner")
+    admin = admin_for(first_owner)
+    selected_owner = make_user(email="tree-selected-owner@example.test", full_name="Selected Owner",
+                               workspace_name="Selected workspace")
+    selected_set = _initial(selected_owner)
+    child = invited(selected_owner.referral_code)
+    grandchild = invited(child.referral_code)
+
+    client = app.test_client()
+    _authenticate(client, admin)
+    page = client.get(f"/admin/referral-sets?section=tree&set_id={selected_set.id}")
+
+    assert page.status_code == 200
+    assert f'value="{selected_set.id}" selected'.encode() in page.data
+    assert b'name="section" value="tree"' in page.data
+    root_start = page.data.index(f'data-selected-set="{selected_set.id}"'.encode())
+    tree_markup = page.data[root_start:]
+    assert b"Selected Owner" in tree_markup
+    assert child.full_name.encode() in tree_markup
+    assert grandchild.full_name.encode() in tree_markup
+    assert b"Default Owner" not in tree_markup
+    assert b"Referral Tree" in page.data
+
+
+def test_admin_complete_tree_marks_members_beyond_commission_window(app):
+    root = make_user(email="tree-complete-root@example.test", full_name="Complete Root")
+    admin = admin_for(root)
+    chain = [root]
+    for index in range(7):
+        member = invited(chain[-1].referral_code)
+        member.full_name = f"Complete Chain {index + 1}"
+        chain.append(member)
+
+    tree = referral_sets.set_tree(root, _initial(root), max_levels=None)
+    nodes = []
+    pending = list(tree["children"])
+    while pending:
+        cursor = pending.pop()
+        nodes.append(cursor)
+        pending.extend(cursor["children"])
+    levels = {(node["level"], node["commission_eligible"]) for node in nodes}
+    assert {(level, level <= 5) for level in range(1, 8)}.issubset(levels)
+
+    client = app.test_client()
+    _authenticate(client, admin)
+    page = client.get(f"/admin/referral-sets?section=tree&set_id={_initial(root).id}")
+    assert page.status_code == 200
+    tree_start = page.data.index(f'data-selected-set="{_initial(root).id}"'.encode())
+    tree_markup = page.data[tree_start:]
+    assert chain[6].full_name.encode() in tree_markup
+    assert chain[7].full_name.encode() in tree_markup
+    assert b"Level 6" in tree_markup and b"display only" in tree_markup
+
+
+def test_referral_navigation_is_present_and_active_for_admin_and_member(app):
+    owner = make_user(email="tree-nav-owner@example.test")
+    admin = admin_for(owner)
+
+    admin_client = app.test_client()
+    _authenticate(admin_client, admin)
+    admin_page = admin_client.get("/admin/referral-sets")
+    assert admin_page.status_code == 200
+    assert b"Referral Management" in admin_page.data
+    assert admin_page.data.index(b">Users<") < admin_page.data.index(b"Referral Management")
+
+    member_client = app.test_client()
+    _authenticate(member_client, owner)
+    member_page = member_client.get("/referrals")
+    assert member_page.status_code == 200
+    assert b">Referrals<" in member_page.data
+    assert b"aria-current=\"page\"" in member_page.data
+    assert b"Your referral sets" in member_page.data
+
+
+def test_admin_referral_sections_show_expected_content_and_empty_states(app):
+    owner = make_user(email="tree-sections-owner@example.test", full_name="Sections Owner")
+    admin = admin_for(owner)
+    client = app.test_client()
+    _authenticate(client, admin)
+
+    for section, expected in (
+        ("sets", b"Referral sets"),
+        ("corrections", b"Parent corrections"),
+        ("deposits", b"Pending deposit attribution"),
+    ):
+        page = client.get(f"/admin/referral-sets?section={section}")
+        assert page.status_code == 200
+        assert expected in page.data
+    empty_set = approved_set(owner, admin)
+    empty = client.get(f"/admin/referral-sets?section=tree&set_id={empty_set.id}")
+    assert b"No members in Level 1 of this set yet." in empty.data
 
 
 def test_non_admin_cannot_open_administrator_referral_tree(app, client):

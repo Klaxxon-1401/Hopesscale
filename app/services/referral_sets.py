@@ -423,8 +423,8 @@ def downline(user, max_levels=5, only_set=None):
     return result
 
 
-def set_tree(viewer, entry, *, max_levels: int = 5):
-    """Build one owned set's hierarchy in at most five batched level queries.
+def set_tree(viewer, entry, *, max_levels: int | None = 5):
+    """Build one set's hierarchy, optionally including display-only deeper levels.
 
     The selected set supplies level one. Deeper levels follow only each member's
     initial set, matching the existing referral-set boundary rules. Inactive
@@ -449,13 +449,15 @@ def set_tree(viewer, entry, *, max_levels: int = 5):
     if entry.status not in {"approved", "suspended"}:
         return root
 
-    try:
-        max_levels = min(5, max(0, int(max_levels)))
-    except (TypeError, ValueError):
-        max_levels = 5
+    if max_levels is not None:
+        try:
+            max_levels = max(0, int(max_levels))
+        except (TypeError, ValueError):
+            max_levels = 5
     seen = {owner.id}
     frontier = [root]
-    for level in range(1, max_levels + 1):
+    level = 1
+    while max_levels is None or level <= max_levels:
         owner_ids = [node["user"].id for node in frontier if node["membership"] is None
                      or node["membership"].active]
         if not owner_ids:
@@ -488,6 +490,7 @@ def set_tree(viewer, entry, *, max_levels: int = 5):
                 "user": member,
                 "membership": membership,
                 "level": level,
+                "commission_eligible": level <= 5,
                 "children": [],
                 "direct_referral_count": 0,
                 "member_count": 0,
@@ -498,6 +501,7 @@ def set_tree(viewer, entry, *, max_levels: int = 5):
         for node in frontier:
             node["direct_referral_count"] = len(node["children"])
         frontier = next_frontier
+        level += 1
     for node in frontier:
         node["direct_referral_count"] = len(node["children"])
 

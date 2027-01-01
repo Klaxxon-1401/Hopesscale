@@ -8354,6 +8354,7 @@ a.pagination-link:hover {
 }
 .referral-tree-root {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 16px;
     border-color: rgba(207,170,93,.35);
@@ -8380,6 +8381,7 @@ a.pagination-link:hover {
 .referral-tree-meta dd { margin: 2px 0 0; color: var(--bone-dim, #ded9ce); overflow-wrap: anywhere; }
 .referral-tree-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin: 10px 0 0 14px;
     padding: 0 0 0 16px;
@@ -8428,4 +8430,136 @@ a.pagination-link:hover {
     .referral-tree-list { margin-left: 4px; padding-left: 10px; }
     .referral-tree-details { padding-left: 14px; }
     .referral-tree-meta > div { min-width: min(100%, 125px); }
+}
+
+/* Admin referral workspace uses full-width content rows rather than the
+   member-list grid (which reserves a 34px avatar track and squeezed controls). */
+.referral-admin-page { width: 100%; min-width: 0; max-width: 100%; }
+.member-referral-page { width: 100%; min-width: 0; max-width: 100%; }
+.member-referral-page .page-head-copy,
+.member-referral-page .page-head-copy p,
+.member-referral-page > .panel,
+.member-referral-page .referral-layout,
+.member-referral-page .referral-main,
+.member-referral-page .referral-rail { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.referral-admin-page > .page-head,
+.referral-admin-page > .page-head > .page-head-copy,
+.referral-admin-page > .panel { width: 100%; min-width: 0; max-width: 100%; }
+.referral-admin-page .page-head-copy { min-width: 0; }
+.referral-admin-page .page-head-copy p { overflow-wrap: anywhere; }
+.referral-admin-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 0 0 var(--space-lg);
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}
+.referral-admin-tabs a {
+    display: inline-flex;
+    min-height: 38px;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-decoration: none;
+}
+.referral-admin-tabs a[aria-current="page"] {
+    border-color: rgba(var(--accent-rgb), .32);
+    background: rgba(var(--accent-rgb), .09);
+    color: var(--gold);
+}
+.referral-admin-tabs a { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.referral-set-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 0;
+    border-top: 1px solid var(--line);
+}
+.referral-set-row > div:first-child { display: grid; min-width: 0; gap: 4px; }
+.referral-set-row > div:first-child > strong,
+.referral-review-heading strong { color: var(--bone-dim); }
+.referral-set-row > div:first-child > span,
+.referral-review-heading span { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.referral-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; }
+.referral-row-actions form { margin: 0; }
+.referral-review-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 18px; }
+.referral-review-heading > div { display: grid; min-width: 0; gap: 3px; }
+.referral-review-heading + p { margin-top: 14px; color: var(--muted); font-size: var(--text-sm); }
+.referral-recipient-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.referral-recipient-list > span { max-width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.referral-tree-item { position: relative; }
+.referral-tree-item::before {
+    position: absolute;
+    top: 25px;
+    left: -16px;
+    width: 16px;
+    border-top: 1px solid rgba(207,170,93,.3);
+    content: "";
+}
+.referral-tree-root > span:not(.referral-tree-level) { color: var(--muted); overflow-wrap: anywhere; }
+.referral-tree-root,
+.referral-tree-root > *,
+.referral-tree-picker,
+.referral-tree-picker select,
+.referral-tree-picker .button {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+}
+.referral-tree-root > * { overflow-wrap: anywhere; }
+.referral-tree-meta,
+.referral-tree-meta > span,
+.referral-tree-meta > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.referral-tree-admin,
+.referral-tree-admin .referral-tree-list,
+.referral-tree-admin .referral-tree-item,
+.referral-tree-admin .referral-tree-branch { min-width: 0; max-width: 100%; }
+.referral-tree-admin .referral-tree-level { display: inline-block; }
+.referral-map-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.referral-map-inline select { min-width: 0; max-width: 100%; }
+.referral-member-set-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+}
+.referral-member-set-identity { display: grid; min-width: 0; gap: 3px; }
+.referral-member-set-identity strong { color: var(--bone-dim); }
+.referral-member-set-identity span,
+.referral-member-set-count,
+.referral-member-set-earnings { min-width: 0; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.referral-member-set-link { color: var(--gold); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.referral-member-set-earnings { padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; }
+.mapping-preview-chain,
+.mapping-preview-downline { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+    .referral-admin-page {
+        width: calc(100vw - 32px);
+        min-width: 0;
+        max-width: calc(100vw - 32px);
+        overflow-x: clip;
+    }
+    .referral-admin-page > .page-head { display: block; }
+    .referral-admin-page .page-head-copy { width: 100%; }
+    .referral-admin-page .page-actions { margin-top: 12px; }
+    .referral-tree-picker { grid-template-columns: minmax(0, 1fr); width: 100%; }
+    .referral-tree-picker select,
+    .referral-tree-picker .button { width: 100%; }
+    .referral-admin-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .referral-admin-tabs a { justify-content: center; text-align: center; }
+    .referral-set-row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+    .referral-member-set-row { grid-template-columns: minmax(0, 1fr); align-items: start; }
+    .referral-row-actions { justify-content: flex-start; }
+    .referral-map-inline { grid-template-columns: minmax(0, 1fr); }
+    .referral-map-inline .button { justify-self: start; }
+    .referral-tree-item::before { left: -11px; width: 11px; }
 }

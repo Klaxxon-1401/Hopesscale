@@ -664,6 +664,9 @@ def referral_sets_index():
     sets = db.session.scalars(select(ReferralLevelSet).order_by(
         ReferralLevelSet.created_at.desc()
     )).all()
+    section = request.args.get("section", "tree")
+    if section not in {"tree", "sets", "corrections", "deposits"}:
+        abort(404)
     raw_set_id = request.args.get("set_id")
     selected_set = None
     if raw_set_id:
@@ -688,10 +691,13 @@ def referral_sets_index():
         except ServiceError:
             previews[snapshot.id] = (None, None)
     users = {u.id: u for u in db.session.scalars(select(User))}
-    tree = referral_sets.set_tree(g.user, selected_set) if selected_set else None
+    tree = referral_sets.set_tree(g.user, selected_set, max_levels=None) if selected_set else None
+    users_by_id = {str(user_id): user for user_id, user in users.items()}
+    sets_by_id = {str(item.id): item for item in sets}
     return render_template("admin/referral_sets.html", sets=sets, members=members,
                            reviews=reviews, previews=previews, users=users,
                            selected_set=selected_set, referral_tree=tree,
+                           users_by_id=users_by_id, sets_by_id=sets_by_id, section=section,
                            active_page="admin_referrals")
 
 
@@ -774,6 +780,9 @@ def referral_mapping():
     sets = list(db.session.scalars(select(ReferralLevelSet).where(
         ReferralLevelSet.status == "approved"
     ).order_by(ReferralLevelSet.created_at.desc()).limit(500)).all())
+    all_sets = list(db.session.scalars(select(ReferralLevelSet)).all())
+    all_sets_by_id = {item.id: item for item in all_sets}
+    all_users_by_id = {item.id: item for item in db.session.scalars(select(User)).all()}
     tenants = {tenant.id: tenant.name for tenant in db.session.scalars(select(Tenant)).all()}
     preview = None
     raw_member_id = request.args.get("preview_member_id")
@@ -789,6 +798,8 @@ def referral_mapping():
         "admin/referral_mapping.html", unmapped_members=unmapped,
         search_results=search_results, search_memberships=search_memberships,
         search=search, referral_sets=sets,
+        all_sets_by_id=all_sets_by_id,
+        all_users_by_id=all_users_by_id,
         tenants=tenants, preview=preview, active_page="admin_referrals",
     )
 

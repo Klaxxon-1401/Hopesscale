@@ -1,11 +1,19 @@
 {% extends "layouts/app.html" %}
 {% block title %}Referral mapping · Hopesscale{% endblock %}
 {% block app_content %}
+<div class="referral-admin-page">
 <div class="page-head"><div class="page-head-copy">
   <span class="eyebrow">Administrator · all workspaces</span>
   <h1>Referral member mapping</h1>
   <p>Map an unmapped member or correct an existing parent. The member’s workspace and financial history stay unchanged.</p>
 </div><div class="page-actions"><a class="button button-secondary" href="{{ url_for('admin.referral_sets_index') }}">Referral sets</a></div></div>
+<nav class="referral-admin-tabs" aria-label="Referral management sections">
+  <a href="{{ url_for('admin.referral_sets_index', section='tree') }}">Referral Tree</a>
+  <a href="{{ url_for('admin.referral_sets_index', section='sets') }}">Referral Sets</a>
+  <a href="{{ url_for('admin.referral_mapping') }}" aria-current="page">Member Mapping</a>
+  <a href="{{ url_for('admin.referral_sets_index', section='corrections') }}">Parent Corrections</a>
+  <a href="{{ url_for('admin.referral_sets_index', section='deposits') }}">Pending Deposit Attribution</a>
+</nav>
 
 <section class="panel">
   <h2>Find a member</h2>
@@ -65,7 +73,7 @@
   <h2>Mapping preview</h2>
   <p><strong>{{ preview.member.full_name }}</strong> · {{ preview.member.email }} · {{ tenants[preview.member.tenant_id] }}</p>
   <p>Member workspace remains <strong>{{ tenants[preview.member.tenant_id] }}</strong>. Current mapping:
-    {% if preview.membership %}{{ preview.membership.level_set_id }}{% else %}Unmapped{% endif %}.</p>
+    {% if preview.membership %}{% set current_set = all_sets_by_id.get(preview.membership.level_set_id) %}{{ current_set.code or 'No code' if current_set else 'Referral set unavailable' }}{% if current_set %}{% set set_owner = all_users_by_id.get(current_set.owner_id) %} · owned by {{ set_owner.full_name if set_owner else 'Member unavailable' }}{% endif %}{% else %}Unmapped{% endif %}.</p>
   <div class="mapping-preview-chain">
     {% for ancestor in preview.ancestry %}<span>{{ ancestor.private_name }} ({{ ancestor.referral_code }})</span><b>→</b>{% endfor %}
     <strong>{{ preview.member.private_name }} ({{ preview.member.referral_code }}) · Level 1 under {{ preview.target_set.code }}</strong>
@@ -85,4 +93,5 @@
   </form>
 </section>
 {% endif %}
+</div>
 {% endblock %}

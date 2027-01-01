@@ -39,6 +39,7 @@
 {% block title %}Affiliate network · Hopesscale{% endblock %}
 
 {% block app_content %}
+<div class="member-referral-page">
 <div class="page-head">
   <div class="page-head-copy">
     <span class="eyebrow"><span class="eyebrow-line"></span> Invites / five levels</span>
@@ -58,15 +59,16 @@
     <button class="button button-primary">Request another set</button>
   </form>
   {% for item in referral_sets %}
-  <div class="member-row">
-    <span>{{ "Initial set" if item.is_initial else "Additional set" }} · {{ item.status }}</span>
-    {% if item.status == "approved" %}
-    <a href="{{ url_for('public.referral_link', referral_id=item.code, _external=True) }}">{{ item.code }}</a>
-    {% endif %}
+  <div class="referral-member-set-row">
+    <div class="referral-member-set-identity">
+      <strong>{{ "Initial set" if item.is_initial else "Additional set" }}</strong>
+      <span>{{ item.status|title }}{% if item.code %} · Code {{ item.code }}{% endif %}</span>
+    </div>
+    {% if item.status == "approved" %}<a class="referral-member-set-link" href="{{ url_for('public.referral_link', referral_id=item.code, _external=True) }}">Open invite link</a>{% endif %}
     {% set summary = set_summaries[item.id] %}
-    <span>{{ summary.members }} rolling downline members</span>
+    <span class="referral-member-set-count">{{ summary.members }} rolling downline members</span>
     {% for level, cents in summary.earnings_by_level.items()|sort %}
-    <span>Level {{ level }} · {{ cents|money }}</span>
+    <span class="referral-member-set-earnings">Level {{ level }} · {{ cents|money }}</span>
     {% endfor %}
   </div>
   {% endfor %}
@@ -236,5 +238,6 @@
       <p>Each level’s commission is calculated on the verified deposit amount.</p>
     </section>
   </aside>
+</div>
 </div>
 {% endblock %}
